@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plecost.database import downloader as dl
+from tests.signing_support import make_index, mock_index_routes, use_test_key
 from plecost.database import patch_applier
 from plecost.database.engine import make_engine
 from plecost.database.models import Base, PluginsWordlist
@@ -34,9 +35,7 @@ def _sha(b: bytes) -> str:
 
 
 def _mock_github(router, full: bytes, index: bytes) -> None:
-    router.get(dl.INDEX_CHECKSUM_URL).mock(return_value=httpx.Response(200, text=_sha(index)))
-    router.get(dl.INDEX_URL).mock(return_value=httpx.Response(200, content=index))
-    router.get(dl.FULL_CHECKSUM_URL).mock(return_value=httpx.Response(200, text=_sha(full)))
+    mock_index_routes(router, index)
     router.get(dl.FULL_JSON_URL).mock(return_value=httpx.Response(200, content=full))
     router.get(KEV_URL).mock(return_value=httpx.Response(200, json={"vulnerabilities": []}))
     router.route(url__regex=r".*").mock(return_value=httpx.Response(404))
@@ -45,7 +44,8 @@ def _mock_github(router, full: bytes, index: bytes) -> None:
 async def test_failing_flush_aborts_update_then_rerun_succeeds(tmp_path, monkeypatch):
     rec = {"cve_id": "CVE-2026-0001", "software_type": "plugin", "slug": "akismet", "severity": "HIGH", "title": "t"}
     full = json.dumps({"date": "2026-01-01", "upsert": [rec], "delete": []}).encode()
-    index = json.dumps({"patches": []}).encode()
+    index = make_index(full, [])
+    use_test_key(monkeypatch)
     url = f"sqlite+aiosqlite:///{tmp_path / 'f.db'}"
     monkeypatch.setattr(patch_applier, "UPSERT_BATCH_SIZE", 1)
     real_flush = AsyncSession.flush

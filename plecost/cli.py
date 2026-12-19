@@ -264,6 +264,10 @@ def update_db(
         False, "--force-full",
         help="Force download of full.json even if patches are available",
     ),
+    allow_unsigned: bool = typer.Option(
+        False, "--allow-unsigned", envvar="PLECOST_DB_ALLOW_UNSIGNED",
+        help="Continue when index.json.sig is MISSING (an invalid signature always fails)",
+    ),
 ) -> None:
     """Download and apply CVE database patches from GitHub releases."""
     from plecost.database.update import update_db as run_update
@@ -302,7 +306,7 @@ def update_db(
             raise typer.Exit(1)
     _enable_update_logging()
     try:
-        res = asyncio.run(run_update(db_url, github_token, force_full))
+        res = asyncio.run(run_update(db_url, github_token, force_full, allow_unsigned))
     except PlecostError as exc:
         console.print(f"[red]Error: {exc}[/red]")
         raise typer.Exit(1)

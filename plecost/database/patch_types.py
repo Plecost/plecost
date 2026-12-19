@@ -53,5 +53,15 @@ class PatchInfo(TypedDict, total=False):
     sha256: str
 
 
+class FullInfo(TypedDict, total=False):
+    url: str
+    sha256: str
+    date: str
+    records: int
+
+
 class PatchIndex(TypedDict, total=False):
+    schema: int
+    generated_at: str
+    full: FullInfo
     patches: list[PatchInfo]

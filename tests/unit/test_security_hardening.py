@@ -104,10 +104,9 @@ async def test_full_json_oversize_refused_and_file_removed(tmp_path, monkeypatch
     monkeypatch.setattr(dl, "MAX_FULL_BYTES", 100)
     dest = tmp_path / "full.json"
     async with respx.mock(assert_all_called=False) as router:
-        router.get(dl.FULL_CHECKSUM_URL).mock(return_value=httpx.Response(200, text="abc"))
         router.get(dl.FULL_JSON_URL).mock(return_value=httpx.Response(200, content=b"x" * 500))
         with pytest.raises(ValueError):
-            await dl.download_full_json(dest)
+            await dl.download_full_json(dest, "0" * 64)
     assert not dest.exists()
 
 

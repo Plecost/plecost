@@ -80,7 +80,7 @@ class CVEsModule(ScanModule):
             remediation_id=f"REM-CVE-{vuln.cve_id}",
             title=f"{markup_escape(vuln.title)} ({markup_escape(vuln.cve_id)})",
             severity=sev,
-            description=f"{markup_escape(vuln.description)}.{exploit_note} Affects versions {version_range}.",
+            description=f"{markup_escape(vuln.description.rstrip('.'))}.{exploit_note} Affects versions {version_range}.",
             evidence=evidence,
             remediation=vuln.remediation,
             references=vuln.references,

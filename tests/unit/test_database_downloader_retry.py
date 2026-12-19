@@ -7,8 +7,7 @@ AC-4: URL github.com/raw.githubusercontent.com → Authorization header included
 AC-7: Non-GitHub URL with GITHUB_TOKEN → Authorization NOT included
 
 G-027: fetch_index() verifies SHA256 of index.json against INDEX_CHECKSUM_URL
-G-028: download_latest_db() enforces 100 MB size limit + deprecation warning
-G3-004: download_full_json() retries up to 3 times on SHA256 mismatch
+G3-004: download_full_json() checks the SHA256 announced by the signed index, once
 """
 from __future__ import annotations
 
@@ -20,6 +19,7 @@ import pytest
 import httpx
 import respx
 
+from tests.signing_support import sign_index, use_test_key
 from plecost.database.downloader import (
     _fetch_bytes,
     _make_headers,
@@ -29,10 +29,9 @@ from plecost.database.downloader import (
     fetch_remote_index_checksum,
     fetch_index,
     download_full_json,
-    download_latest_db,
     INDEX_CHECKSUM_URL,
     INDEX_URL,
-    FULL_CHECKSUM_URL,
+    INDEX_SIG_URL,
     FULL_JSON_URL,
 )
 
@@ -314,7 +313,8 @@ def _make_sha256(data: bytes) -> str:
 
 
 @respx.mock
-async def test_fetch_index_valid_checksum_returns_dict():
+async def test_fetch_index_valid_checksum_returns_dict(monkeypatch):
+    use_test_key(monkeypatch)
     """fetch_index returns a parsed dict when SHA256 matches."""
     payload = b'{"patches": ["patch-2026-01-01.json"]}'
     checksum = _make_sha256(payload)
@@ -325,6 +325,7 @@ async def test_fetch_index_valid_checksum_returns_dict():
     respx.get(INDEX_URL).mock(
         return_value=httpx.Response(200, content=payload)
     )
+    respx.get(INDEX_SIG_URL).mock(return_value=httpx.Response(200, content=sign_index(payload)))
 
     result = await fetch_index()
 
@@ -333,7 +334,8 @@ async def test_fetch_index_valid_checksum_returns_dict():
 
 
 @respx.mock
-async def test_fetch_index_sha256_mismatch_raises_value_error():
+async def test_fetch_index_sha256_mismatch_raises_value_error(monkeypatch):
+    use_test_key(monkeypatch)
     """fetch_index raises ValueError when the SHA256 checksum does not match.
 
     Anti-tautology: removing the SHA256 check would cause this test to return
@@ -354,7 +356,8 @@ async def test_fetch_index_sha256_mismatch_raises_value_error():
 
 
 @respx.mock
-async def test_fetch_index_uses_two_separate_clients():
+async def test_fetch_index_uses_two_separate_clients(monkeypatch):
+    use_test_key(monkeypatch)
     """fetch_index fetches checksum and index.json via independent HTTP calls.
 
     Both INDEX_CHECKSUM_URL and INDEX_URL must be called exactly once.
@@ -370,6 +373,7 @@ async def test_fetch_index_uses_two_separate_clients():
     idx_route = respx.get(INDEX_URL).mock(
         return_value=httpx.Response(200, content=payload)
     )
+    respx.get(INDEX_SIG_URL).mock(return_value=httpx.Response(200, content=sign_index(payload)))
 
     await fetch_index()
 
@@ -378,182 +382,41 @@ async def test_fetch_index_uses_two_separate_clients():
 
 
 # ---------------------------------------------------------------------------
-# G3-004: download_full_json() retries on SHA256 mismatch
+# G3-004: download_full_json() checks the announced SHA256 once
 # ---------------------------------------------------------------------------
 
 @respx.mock
-async def test_download_full_json_success_on_first_attempt():
-    """download_full_json succeeds when checksum matches on the first attempt."""
+async def test_download_full_json_success_on_first_attempt(tmp_path):
     payload = b'{"upserts": [], "deletes": []}'
-    checksum = _make_sha256(payload)
+    respx.get(FULL_JSON_URL).mock(return_value=httpx.Response(200, content=payload))
+    dest = tmp_path / "full.json"
 
-    respx.get(FULL_CHECKSUM_URL).mock(
-        return_value=httpx.Response(200, content=checksum.encode())
-    )
-    respx.get(FULL_JSON_URL).mock(
-        return_value=httpx.Response(200, content=payload)
-    )
+    await download_full_json(dest, _make_sha256(payload))
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as tmp:
-        dest = Path(tmp.name)
-
-    try:
-        await download_full_json(dest)
-        assert dest.exists()
-        assert dest.read_bytes() == payload
-    finally:
-        dest.unlink(missing_ok=True)
+    assert dest.read_bytes() == payload
 
 
 @respx.mock
-async def test_download_full_json_retries_on_mismatch_then_succeeds():
-    """download_full_json retries when mismatch occurs and succeeds on 2nd attempt.
-
-    Anti-tautology: without the retry loop the function would raise on the first
-    mismatch instead of succeeding, causing `dest.exists()` to be False.
-    """
-    good_payload = b'{"upserts": [], "deletes": []}'
-    good_checksum = _make_sha256(good_payload)
-    bad_checksum = "a" * 64  # wrong checksum for attempt 1
-
-    # attempt 1: bad checksum → mismatch
-    # attempt 2: correct checksum → success
-    respx.get(FULL_CHECKSUM_URL).mock(side_effect=[
-        httpx.Response(200, content=bad_checksum.encode()),
-        httpx.Response(200, content=good_checksum.encode()),
-    ])
-    respx.get(FULL_JSON_URL).mock(
-        return_value=httpx.Response(200, content=good_payload)
-    )
-
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as tmp:
-        dest = Path(tmp.name)
-
-    try:
-        await download_full_json(dest)
-        assert dest.exists()
-        assert dest.read_bytes() == good_payload
-    finally:
-        dest.unlink(missing_ok=True)
-
-
-@respx.mock
-async def test_download_full_json_raises_after_three_mismatches():
-    """download_full_json raises ValueError after _MAX_RETRIES (3) consecutive mismatches.
-
-    Anti-tautology: without the retry loop the ValueError would be raised on
-    attempt 1 rather than attempt 3, so the retry count (call count) would differ.
-    """
+async def test_download_full_json_ignores_full_checksum_asset(tmp_path):
+    """A disagreeing full.checksum on the server must never be consulted."""
     payload = b'{"upserts": [], "deletes": []}'
-    bad_checksum = "b" * 64  # always wrong
+    ck = respx.get(FULL_JSON_URL.replace("full.json", "full.checksum")).mock(
+        return_value=httpx.Response(200, content=b"f" * 64))
+    respx.get(FULL_JSON_URL).mock(return_value=httpx.Response(200, content=payload))
+    dest = tmp_path / "full.json"
 
-    # Always return a bad checksum → 3 attempts all fail
-    respx.get(FULL_CHECKSUM_URL).mock(
-        return_value=httpx.Response(200, content=bad_checksum.encode())
-    )
-    respx.get(FULL_JSON_URL).mock(
-        return_value=httpx.Response(200, content=payload)
-    )
+    await download_full_json(dest, _make_sha256(payload))
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".json") as tmp:
-        dest = Path(tmp.name)
-    dest.unlink(missing_ok=True)  # start with no file
-
-    try:
-        with pytest.raises(ValueError, match="SHA256 mismatch for full.json"):
-            await download_full_json(dest)
-        # File should have been cleaned up after the final mismatch
-        assert not dest.exists()
-        # All 3 attempts should have fetched checksum + file
-        assert respx.calls.call_count == 6  # 3 * (1 checksum + 1 file)
-    finally:
-        dest.unlink(missing_ok=True)
-
-
-# ---------------------------------------------------------------------------
-# G-028: download_latest_db() size limit + deprecation warning
-# ---------------------------------------------------------------------------
-
-@respx.mock
-async def test_download_latest_db_raises_on_asset_over_100mb():
-    """download_latest_db raises ValueError when the asset size metadata > 100 MB.
-
-    Anti-tautology: without the size check the function would proceed to download,
-    not raise ValueError, causing the pytest.raises to fail.
-    """
-    _100MB_PLUS_1 = 100 * 1024 * 1024 + 1
-
-    api_url = "https://api.github.com/repos/Plecost/plecost-db/releases/latest"
-    respx.get(api_url).mock(return_value=httpx.Response(200, json={
-        "assets": [{
-            "name": "plecost.db",
-            "browser_download_url": "https://github.com/Plecost/plecost-db/releases/download/latest/plecost.db",
-            "size": _100MB_PLUS_1,
-        }]
-    }))
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        dest = Path(tmpdir) / "plecost.db"
-        with pytest.raises(ValueError, match="100 MB"):
-            await download_latest_db(dest)
+    assert dest.exists() and not ck.called
 
 
 @respx.mock
-async def test_download_latest_db_raises_on_streaming_over_100mb():
-    """download_latest_db raises ValueError if streamed bytes exceed 100 MB.
+async def test_download_full_json_raises_on_mismatch_without_retry(tmp_path):
+    route = respx.get(FULL_JSON_URL).mock(return_value=httpx.Response(200, content=b"{}"))
+    dest = tmp_path / "full.json"
 
-    This covers the case where the GitHub API metadata has no 'size' field but
-    the actual download exceeds the limit.
-    Anti-tautology: removing the byte counter check would allow the full download
-    to complete without raising.
-    """
-    _100MB_PLUS_1 = 100 * 1024 * 1024 + 1
-    download_url = "https://github.com/Plecost/plecost-db/releases/download/latest/plecost.db"
+    with pytest.raises(ValueError, match="SHA256 mismatch for full.json"):
+        await download_full_json(dest, "b" * 64)
 
-    api_url = "https://api.github.com/repos/Plecost/plecost-db/releases/latest"
-    respx.get(api_url).mock(return_value=httpx.Response(200, json={
-        "assets": [{
-            "name": "plecost.db",
-            "browser_download_url": download_url,
-            # No 'size' key → metadata check skipped
-        }]
-    }))
-    # Stream content that exceeds 100 MB (we send in one chunk here)
-    big_content = b"x" * _100MB_PLUS_1
-    respx.get(download_url).mock(return_value=httpx.Response(200, content=big_content))
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        dest = Path(tmpdir) / "plecost.db"
-        with pytest.raises(ValueError, match="100 MB"):
-            await download_latest_db(dest)
-
-
-@respx.mock
-async def test_download_latest_db_emits_deprecation_warning(caplog):
-    """download_latest_db emits a deprecation warning via logger.warning.
-
-    Anti-tautology: removing the logger.warning call would cause caplog to be
-    empty, failing the assertion.
-    """
-    import logging
-
-    api_url = "https://api.github.com/repos/Plecost/plecost-db/releases/latest"
-    download_url = "https://github.com/Plecost/plecost-db/releases/download/latest/plecost.db"
-
-    respx.get(api_url).mock(return_value=httpx.Response(200, json={
-        "assets": [{
-            "name": "plecost.db",
-            "browser_download_url": download_url,
-            "size": 100,
-        }]
-    }))
-    respx.get(download_url).mock(return_value=httpx.Response(200, content=b"SQLITEDB"))
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        dest = Path(tmpdir) / "plecost.db"
-        with caplog.at_level(logging.WARNING, logger="plecost.database.downloader"):
-            await download_latest_db(dest)
-
-    assert any("deprecated" in r.message.lower() for r in caplog.records), (
-        "Expected a deprecation warning from download_latest_db"
-    )
+    assert not dest.exists()
+    assert route.call_count == 1

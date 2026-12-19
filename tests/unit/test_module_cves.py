@@ -150,3 +150,16 @@ async def test_plugin_without_version_skips_cve_check():
         assert not (len(args) >= 2 and args[0] == "plugin" and args[1] == "akismet"), (
             "store.find() must not be called for a plugin with version=None"
         )
+
+
+async def test_description_trailing_period_not_doubled(ctx_with_plugins):
+    vuln = _make_vuln()
+    vuln.description = "Stored XSS in the settings page."
+    store = MagicMock(spec=CVEStore)
+    store.get_rejected_ids = AsyncMock(return_value=set())
+    store.find = AsyncMock(return_value=[vuln])
+    store.find_all_by_slug = AsyncMock(return_value=[vuln])
+    await CVEsModule(store).run(ctx_with_plugins, None)
+    f = next(f for f in ctx_with_plugins.findings if f.id == "PC-CVE-CVE-2024-1234")
+    assert f.description.startswith("Stored XSS in the settings page. ")
+    assert ".." not in f.description

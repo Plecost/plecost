@@ -1,0 +1,20 @@
+{
+  "note": "TEST key only (seed = sha256 of the ascii text in 'seed_derivation'); never the production key. Shared byte-for-byte with plecost-db.",
+  "seed_derivation": "plecost test signing vector - NOT the production key",
+  "seed_hex": "31a6b10e12f988e5bdc299909062e31b938edb54a5500236734bbff8e6a1d50e",
+  "key_id": "d277326ba47a85c2",
+  "public_key_b64": "/LNmpTCB8eXk4RXAhuV+4wkcoEA4JcNYyKiz/Lmxa9c=",
+  "domain": "plecost-index-v1\\n",
+  "index": "{\"schema\":2,\"generated_at\":\"2026-12-20T03:17:41Z\",\"full\":{\"url\":\"https://github.com/Plecost/plecost-db/releases/download/db-patches/full.json\",\"sha256\":\"abababababababababababababababababababababababababababababababab\",\"date\":\"2026-12-20\",\"records\":1},\"patches\":[]}",
+  "signature_b64": "VWHlXx+jxSWDLoyN480ZPWfcCPzABy0dqpZEAoqoF8NLl1PpW3CFK4jTL5m4inJBPkYZDJ3Ag7NfVjQRTq4NAA==",
+  "sig_file": {
+    "format": "plecost-index-sig/1",
+    "signatures": [
+      {
+        "alg": "ed25519",
+        "key_id": "d277326ba47a85c2",
+        "sig": "VWHlXx+jxSWDLoyN480ZPWfcCPzABy0dqpZEAoqoF8NLl1PpW3CFK4jTL5m4inJBPkYZDJ3Ag7NfVjQRTq4NAA=="
+      }
+    ]
+  }
+}

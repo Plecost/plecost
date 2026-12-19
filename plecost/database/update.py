@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -22,6 +23,7 @@ from plecost.database.downloader import (
     fetch_index,
     fetch_remote_index_checksum,
     fetch_wp_latest_version,
+    refetch_retrying,
 )
 from plecost.database.engine import make_engine, make_session_factory
 from plecost.database.local_patches import apply_local_corrections
@@ -33,7 +35,7 @@ from plecost.database.models import (
     ThemesWordlist,
 )
 from plecost.database.patch_applier import apply_patch, get_last_patch_date
-from plecost.database.patch_types import Patch
+from plecost.database.patch_types import Patch, PatchIndex
 from plecost.exceptions import DatabaseLockedError, DatabaseUpdateError
 
 if TYPE_CHECKING:
@@ -417,12 +419,14 @@ async def update_db(
     db_url: str | None = None,
     github_token: str | None = None,
     force_full: bool = False,
+    allow_unsigned: bool = False,
 ) -> UpdateResult:
     """Download and apply CVE database patches from GitHub releases.
 
     db_url defaults to env PLECOST_DB_URL, then ~/.plecost/db/plecost.db;
     github_token defaults to env GITHUB_TOKEN. Raises DatabaseUpdateError
-    (DatabaseLockedError when another update holds the lease).
+    (DatabaseLockedError when another update holds the lease). The index must carry a valid
+    ed25519 signature; allow_unsigned=True only tolerates a MISSING signature (never an invalid one).
     """
     url, kind = _resolve_db_url(db_url)
     token = github_token or os.environ.get("GITHUB_TOKEN")
@@ -448,7 +452,7 @@ async def update_db(
                         await _apply_pg_migrations(conn)
             except Exception as exc:
                 raise DatabaseUpdateError(f"Cannot migrate the database schema: {exc}") from exc
-            await _run_update(sf, token, force_full, result, lease)
+            await _run_update(sf, token, force_full, result, lease, allow_unsigned)
         except DatabaseUpdateError:
             raise
         except Exception as exc:
@@ -460,9 +464,44 @@ async def update_db(
     return result
 
 
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_INDEX_MAX_AGE = timedelta(days=7)
+
+
+def _parse_generated_at(value: object) -> datetime:
+    """Parse an ISO timestamp (legacy '+00:00' or 'Z'); naive values are taken as UTC."""
+    if not isinstance(value, str):
+        raise DatabaseUpdateError("remote index has no valid generated_at")
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise DatabaseUpdateError(f"remote index has an invalid generated_at: {value[:40]!r}") from exc
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _check_index_freshness(index: PatchIndex, stored: str | None, allow_unsigned: bool) -> None:
+    """Rollback guard: refuse an index older than the one already applied; warn if it is stale."""
+    raw = index.get("generated_at")
+    if raw is None and allow_unsigned:
+        return
+    generated = _parse_generated_at(raw)
+    if stored is not None and generated < _parse_generated_at(stored):
+        raise DatabaseUpdateError("remote index is older than the one already applied")
+    if datetime.now(UTC) - generated > _INDEX_MAX_AGE:
+        logger.warning("The remote CVE index was generated more than 7 days ago (%s); it may be stale.", raw)
+
+
+def _full_sha256(index: PatchIndex) -> str:
+    full = index.get("full")
+    sha = full.get("sha256") if isinstance(full, dict) else None
+    if not isinstance(sha, str) or not _SHA256_RE.match(sha):
+        raise DatabaseUpdateError("remote index has no valid full.sha256")
+    return sha
+
+
 async def _run_update(
     sf: async_sessionmaker[AsyncSession], token: str | None, force_full: bool, result: UpdateResult,
-    lease: _Lease,
+    lease: _Lease, allow_unsigned: bool = False,
 ) -> None:
     try:
         remote_checksum = await fetch_remote_index_checksum(token)
@@ -485,12 +524,21 @@ async def _run_update(
         logger.info("CVE database is already up to date.")
         return
 
+    index = await fetch_index(token, allow_unsigned)
+    stored_generated_at = await _get_metadata(sf, "index_generated_at")
+    _check_index_freshness(index, stored_generated_at, allow_unsigned)
+
     if result.last_patch_date is None or force_full:
         logger.info("First run: downloading full CVE database (~50 MB)...")
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            await download_full_json(tmp_path, token)
+            async for attempt in refetch_retrying():  # upload race: re-fetch the index once
+                with attempt:
+                    if attempt.retry_state.attempt_number > 1:
+                        index = await fetch_index(token, allow_unsigned)
+                        _check_index_freshness(index, stored_generated_at, allow_unsigned)
+                    await download_full_json(tmp_path, _full_sha256(index), token)
             await lease.refresh()
             with open(tmp_path, encoding="utf-8") as fh:  # text + dict only, no extra bytes copy
                 patch_data: Patch = json.load(fh)
@@ -504,7 +552,6 @@ async def _run_update(
         result.deleted += deleted
         logger.info("Full database loaded: %d CVEs upserted, %d removed.", upserted, deleted)
 
-    index = await fetch_index(token)
     raw_patches = index.get("patches")
     patch_list = raw_patches if isinstance(raw_patches, list) else []
     last_patch_date = await get_last_patch_date(sf) or "0000-00-00"
@@ -528,6 +575,9 @@ async def _run_update(
         logger.info("Local corrections applied: %d upserted, %d corrected.", upserted_c, deleted_c)
 
     await _set_metadata(sf, "index_checksum", remote_checksum)
+    generated_at = index.get("generated_at")
+    if isinstance(generated_at, str):
+        await _set_metadata(sf, "index_generated_at", generated_at)
     logger.info("Syncing plugin/theme popularity from WP.org...")
     await _sync_active_installs(sf)
     logger.info("Syncing CISA Known Exploited Vulnerabilities...")

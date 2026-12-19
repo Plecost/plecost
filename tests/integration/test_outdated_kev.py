@@ -11,6 +11,7 @@ from plecost.database.update import _apply_sqlite_migrations, update_db
 from plecost.models import ScanOptions
 from plecost.scanner import Scanner
 from tests.integration.test_update_db import _mock_github
+from tests.signing_support import use_test_key
 
 PAGE = (
     '<html><head><meta name="generator" content="WordPress 6.4.2" />'
@@ -66,7 +67,8 @@ async def test_outdated_abandoned_findings_emitted(tmp_path):
     assert not [k for k in by_id if k.endswith(":freshplug")]
 
 
-async def test_kev_flag_end_to_end(tmp_path):
+async def test_kev_flag_end_to_end(tmp_path, monkeypatch):
+    use_test_key(monkeypatch)
     url = f"sqlite+aiosqlite:///{tmp_path / 'kev.db'}"
     with respx.mock(assert_all_called=False) as gh:
         _mock_github(gh)

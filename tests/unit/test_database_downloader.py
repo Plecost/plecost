@@ -7,44 +7,17 @@ import pytest
 import httpx
 import respx
 
+from tests.signing_support import sign_index, use_test_key
 from plecost.database.downloader import (
-    download_latest_db,
-    GITHUB_REPO,
-    RELEASE_ASSET_NAME,
     INDEX_CHECKSUM_URL,
     INDEX_URL,
     FULL_JSON_URL,
-    FULL_CHECKSUM_URL,
+    INDEX_SIG_URL,
     fetch_remote_index_checksum,
     fetch_index,
     download_full_json,
     download_patch,
 )
-
-GITHUB_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-ASSET_DOWNLOAD_URL = "https://github.com/Plecost/plecost-db/releases/download/db-base/plecost.db"
-
-FAKE_RELEASE_WITH_ASSET = {
-    "tag_name": "db-base",
-    "assets": [
-        {
-            "name": RELEASE_ASSET_NAME,
-            "browser_download_url": ASSET_DOWNLOAD_URL,
-        }
-    ],
-}
-
-FAKE_RELEASE_NO_ASSET = {
-    "tag_name": "db-base",
-    "assets": [
-        {
-            "name": "other_file.txt",
-            "browser_download_url": "https://example.com/other_file.txt",
-        }
-    ],
-}
-
-FAKE_DB_BYTES = b"SQLite format 3\x00" + b"\x00" * 100
 
 FAKE_INDEX = {
     "generated_at": "2026-04-12T02:00:00Z",
@@ -69,57 +42,6 @@ FAKE_PATCH = {
 }
 
 
-# --- Legacy download_latest_db tests ---
-
-@respx.mock
-async def test_download_latest_db_success(tmp_path):
-    dest = tmp_path / "plecost.db"
-
-    respx.get(GITHUB_API_URL).mock(
-        return_value=httpx.Response(200, json=FAKE_RELEASE_WITH_ASSET)
-    )
-    respx.get(ASSET_DOWNLOAD_URL).mock(
-        return_value=httpx.Response(200, content=FAKE_DB_BYTES)
-    )
-
-    await download_latest_db(dest)
-
-    assert dest.exists()
-    assert dest.read_bytes() == FAKE_DB_BYTES
-
-
-@respx.mock
-async def test_download_no_assets_raises(tmp_path):
-    dest = tmp_path / "plecost.db"
-
-    respx.get(GITHUB_API_URL).mock(
-        return_value=httpx.Response(200, json=FAKE_RELEASE_NO_ASSET)
-    )
-
-    with pytest.raises(RuntimeError, match="plecost.db"):
-        await download_latest_db(dest)
-
-
-@respx.mock
-async def test_download_with_token(tmp_path):
-    dest = tmp_path / "plecost.db"
-    token = "ghp_testtoken123"
-
-    api_route = respx.get(GITHUB_API_URL).mock(
-        return_value=httpx.Response(200, json=FAKE_RELEASE_WITH_ASSET)
-    )
-    respx.get(ASSET_DOWNLOAD_URL).mock(
-        return_value=httpx.Response(200, content=FAKE_DB_BYTES)
-    )
-
-    await download_latest_db(dest, token=token)
-
-    assert api_route.called
-    request = api_route.calls[0].request
-    assert "Authorization" in request.headers
-    assert request.headers["Authorization"] == f"Bearer {token}"
-
-
 # --- New JSON patch system tests ---
 
 @respx.mock
@@ -135,7 +57,8 @@ async def test_fetch_remote_index_checksum():
 
 
 @respx.mock
-async def test_fetch_index_returns_parsed_json():
+async def test_fetch_index_returns_parsed_json(monkeypatch):
+    use_test_key(monkeypatch)
     payload = json.dumps(FAKE_INDEX).encode()
     checksum = hashlib.sha256(payload).hexdigest()
 
@@ -145,6 +68,7 @@ async def test_fetch_index_returns_parsed_json():
     respx.get(INDEX_URL).mock(
         return_value=httpx.Response(200, content=payload)
     )
+    respx.get(INDEX_SIG_URL).mock(return_value=httpx.Response(200, content=sign_index(payload)))
 
     result = await fetch_index()
 
@@ -158,14 +82,11 @@ async def test_download_full_json_verifies_sha256(tmp_path):
     sha256 = hashlib.sha256(content).hexdigest()
     dest = tmp_path / "full.json"
 
-    respx.get(FULL_CHECKSUM_URL).mock(
-        return_value=httpx.Response(200, content=sha256.encode())
-    )
     respx.get(FULL_JSON_URL).mock(
         return_value=httpx.Response(200, content=content)
     )
 
-    await download_full_json(dest)
+    await download_full_json(dest, sha256)
 
     assert dest.exists()
     assert json.loads(dest.read_bytes()) == {"upsert": [], "delete": []}
@@ -176,17 +97,15 @@ async def test_download_full_json_sha256_mismatch_raises(tmp_path):
     content = json.dumps({"upsert": [], "delete": []}).encode()
     dest = tmp_path / "full.json"
 
-    respx.get(FULL_CHECKSUM_URL).mock(
-        return_value=httpx.Response(200, content=b"wrongchecksum")
-    )
-    respx.get(FULL_JSON_URL).mock(
+    route = respx.get(FULL_JSON_URL).mock(
         return_value=httpx.Response(200, content=content)
     )
 
     with pytest.raises(ValueError, match="SHA256 mismatch"):
-        await download_full_json(dest)
+        await download_full_json(dest, "0" * 64)
 
     assert not dest.exists()
+    assert route.call_count == 1  # checked once, no internal retry
 
 
 @respx.mock

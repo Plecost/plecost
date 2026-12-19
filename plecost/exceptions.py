@@ -20,3 +20,7 @@ class DatabaseUpdateError(PlecostError):
 
 class DatabaseLockedError(DatabaseUpdateError):
     """Another update-db run holds the update lease."""
+
+
+class IndexSignatureError(DatabaseUpdateError, ValueError):
+    """The signed CVE index is missing, malformed or does not verify against a trusted key."""

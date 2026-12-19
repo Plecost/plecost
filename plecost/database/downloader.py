@@ -10,20 +10,22 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
+from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, stop_after_attempt
 
 from plecost.database.patch_types import MagecartPatch, Patch, PatchIndex
+from plecost.database.signing import verify_index_signature
+from plecost.exceptions import IndexSignatureError
 
 logger = logging.getLogger(__name__)
 
 GITHUB_REPO = "Plecost/plecost-db"
-RELEASE_ASSET_NAME = "plecost.db"  # Deprecated: kept for backwards compatibility
 PATCHES_RELEASE_TAG = "db-patches"
 BASE_URL = f"https://github.com/{GITHUB_REPO}/releases/download/{PATCHES_RELEASE_TAG}"
 
 INDEX_URL = f"{BASE_URL}/index.json"
 INDEX_CHECKSUM_URL = f"{BASE_URL}/index.checksum"
+INDEX_SIG_URL = f"{BASE_URL}/index.json.sig"
 FULL_JSON_URL = f"{BASE_URL}/full.json"
-FULL_CHECKSUM_URL = f"{BASE_URL}/full.checksum"
 MAGECART_DOMAINS_URL = f"{BASE_URL}/magecart-domains.json"
 MAGECART_DOMAINS_CHECKSUM_URL = f"{BASE_URL}/magecart-domains.checksum"
 
@@ -39,6 +41,23 @@ MAX_INDEX_BYTES = 5 * 1024 * 1024
 MAX_PATCH_BYTES = 50 * 1024 * 1024
 MAX_FULL_BYTES = 150 * 1024 * 1024  # real full.json is ~31 MB; ~5x headroom
 _MAX_SMALL_BYTES = 1024 * 1024  # checksums and other tiny files
+MAX_SIG_BYTES = 4096
+REFETCH_DELAY = 3.0  # seconds before re-fetching index + sig after a failed check (upload race)
+
+
+class ChecksumMismatchError(ValueError):
+    """A downloaded file does not match the SHA256 announced for it."""
+
+
+def refetch_retrying() -> AsyncRetrying:
+    """One retry after a short delay: the producer replaces index.json and its .sig non-atomically."""
+    def _wait(_: RetryCallState) -> float:
+        return REFETCH_DELAY
+
+    return AsyncRetrying(
+        stop=stop_after_attempt(2), wait=_wait,
+        retry=retry_if_exception_type((ChecksumMismatchError, IndexSignatureError)), reraise=True,
+    )
 
 WP_VERSION_CHECK_URL = "https://api.wordpress.org/core/version-check/1.7/"  # fixed, https only, no redirects
 _WP_VERSION_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){1,3}$")
@@ -142,54 +161,58 @@ async def fetch_remote_index_checksum(token: str | None = None) -> str:
     return data.decode().strip()
 
 
-async def fetch_index(token: str | None = None) -> PatchIndex:
-    """Download and return the full index.json, verifying its SHA256 checksum."""
-    # Fetch checksum with a separate client to avoid shared connection state
+async def _fetch_index_once(token: str | None, allow_unsigned: bool) -> PatchIndex:
     async with _client(30, token, INDEX_CHECKSUM_URL) as ck_client:
         checksum_data = await _fetch_bytes(ck_client, INDEX_CHECKSUM_URL)
     expected_sha256 = checksum_data.decode().strip().split()[0]
 
-    # Fetch index.json with its own client
     async with _client(30, token, INDEX_URL) as client:
         data = await _fetch_bytes(client, INDEX_URL, MAX_INDEX_BYTES)
+        actual = _sha256_bytes(data)
+        if actual != expected_sha256:
+            raise ChecksumMismatchError(
+                f"SHA256 mismatch for index.json: expected {expected_sha256}, got {actual}"
+            )
+        try:
+            sig = await _fetch_bytes(client, INDEX_SIG_URL, MAX_SIG_BYTES)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 404:
+                raise
+            if not allow_unsigned:
+                raise IndexSignatureError("index.json.sig missing") from exc
+            logger.warning("index.json.sig is missing: continuing UNSIGNED (allow-unsigned is set)")
+            sig = b""
 
-    # Verify integrity
-    actual = _sha256_bytes(data)
-    if actual != expected_sha256:
-        raise ValueError(
-            f"SHA256 mismatch for index.json: expected {expected_sha256}, got {actual}"
-        )
-
-    result: PatchIndex = json.loads(data)
-    return result
+    if sig:  # an invalid signature always raises, whatever allow_unsigned says
+        verify_index_signature(data, sig)
+    index: PatchIndex = json.loads(data)
+    if not isinstance(index, dict):
+        raise ValueError("index.json is not a JSON object")
+    return index
 
 
-async def download_full_json(dest: Path, token: str | None = None) -> None:
-    """Download the full.json patch file and verify its SHA256.
+async def fetch_index(token: str | None = None, allow_unsigned: bool = False) -> PatchIndex:
+    """Download index.json, check its SHA256 and its ed25519 signature before parsing it.
 
-    Retries up to _MAX_RETRIES times on SHA256 mismatch to handle race conditions
-    where a new GitHub release is published between the checksum fetch and the
-    file download.
+    On a checksum or signature failure the index and its signature are re-fetched once after a
+    short delay (the producer replaces both files non-atomically) before raising.
     """
-    last_exc: Exception | None = None
-    for attempt in range(_MAX_RETRIES):
-        async with _client(300, token, FULL_JSON_URL) as client:
-            # Fetch checksum and file in the same client session per attempt
-            checksum_data = await _fetch_bytes(client, FULL_CHECKSUM_URL)
-            expected_sha256 = checksum_data.decode().strip().split()[0]
-            await _stream_to_file(client, FULL_JSON_URL, dest, MAX_FULL_BYTES)
+    async for attempt in refetch_retrying():
+        with attempt:
+            return await _fetch_index_once(token, allow_unsigned)
+    raise AssertionError("unreachable")  # pragma: no cover
 
-        actual = _sha256_file(dest)
-        if actual == expected_sha256:
-            return  # success
 
+async def download_full_json(dest: Path, expected_sha256: str, token: str | None = None) -> None:
+    """Download full.json and check it once against the SHA256 announced by the signed index."""
+    async with _client(300, token, FULL_JSON_URL) as client:
+        await _stream_to_file(client, FULL_JSON_URL, dest, MAX_FULL_BYTES)
+    actual = _sha256_file(dest)
+    if actual != expected_sha256:
         dest.unlink(missing_ok=True)
-        last_exc = ValueError(
-            f"SHA256 mismatch for full.json (attempt {attempt + 1}/{_MAX_RETRIES}): "
-            f"expected {expected_sha256}, got {actual}"
+        raise ChecksumMismatchError(
+            f"SHA256 mismatch for full.json: expected {expected_sha256}, got {actual}"
         )
-
-    raise last_exc or RuntimeError("no download attempts made")
 
 
 async def download_patch(url: str, expected_sha256: str, token: str | None = None) -> Patch:
@@ -249,64 +272,3 @@ async def download_magecart_domains(token: str | None = None) -> MagecartPatch:
 
     result: MagecartPatch = json.loads(data)
     return result
-
-
-_LEGACY_DB_MAX_SIZE = 100 * 1024 * 1024  # 100 MB
-
-
-# Legacy function kept for backwards compatibility
-async def download_latest_db(dest_path: str | Path, token: str | None = None) -> None:
-    """
-    DEPRECATED: downloads the legacy SQLite DB from GitHub releases.
-    Use download_patches() instead.
-    Kept for backwards compatibility with existing installations.
-    """
-    logger.warning("download_latest_db is deprecated; use update-db instead")
-
-    dest = Path(dest_path)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-
-    headers: dict[str, str] = {"Accept": "application/vnd.github+json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
-    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
-        r = await client.get(api_url, headers=headers)
-        r.raise_for_status()
-        release = r.json()
-
-        asset_url = None
-        asset_size: int | None = None
-        for asset in release.get("assets", []):
-            if asset["name"] == "plecost.db":
-                asset_url = asset["browser_download_url"]
-                asset_size = asset.get("size")
-                break
-
-        if not asset_url:
-            raise RuntimeError(
-                f"'plecost.db' not found in the latest release of {GITHUB_REPO}. "
-                f"Run 'plecost build-db' to create the initial database."
-            )
-
-        # Enforce size limit before downloading
-        if asset_size is not None and asset_size > _LEGACY_DB_MAX_SIZE:
-            raise ValueError(
-                f"Legacy DB asset exceeds size limit: {asset_size} bytes > "
-                f"{_LEGACY_DB_MAX_SIZE} bytes (100 MB)"
-            )
-
-        received = 0
-        async with client.stream("GET", asset_url, headers=headers) as resp:
-            resp.raise_for_status()
-            with open(dest, "wb") as f:
-                async for chunk in resp.aiter_bytes(chunk_size=8192):
-                    received += len(chunk)
-                    if received > _LEGACY_DB_MAX_SIZE:
-                        raise ValueError(
-                            f"Legacy DB download exceeded size limit of "
-                            f"{_LEGACY_DB_MAX_SIZE} bytes (100 MB)"
-                        )
-                    f.write(chunk)
