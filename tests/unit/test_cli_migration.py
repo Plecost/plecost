@@ -37,6 +37,7 @@ def _make_vuln(cve_id: str, slug: str, confidence: float) -> NormalizedVuln:
 async def test_deletes_low_confidence_not_in_wordlist(db_sf):
     """conf=0.5 records whose slug is NOT in wordlists must be deleted."""
     async with db_sf() as session:
+        session.add(PluginsWordlist(slug="woocommerce", active_installs=1, last_updated="2024-01-01"))
         session.add(_make_vuln("CVE-2024-0001", "nonexistent_plugin_slug", 0.5))
         await session.commit()
 
@@ -46,6 +47,17 @@ async def test_deletes_low_confidence_not_in_wordlist(db_sf):
     async with db_sf() as session:
         rows = (await session.execute(select(NormalizedVuln))).scalars().all()
     assert len(rows) == 0
+
+
+async def test_noop_while_wordlists_are_empty(db_sf):
+    """With both wordlists empty every slug looks unknown: nothing may be deleted."""
+    async with db_sf() as session:
+        session.add(_make_vuln("CVE-2024-0006", "contact-form-7", 0.5))
+        await session.commit()
+
+    assert await _clean_low_confidence_records(db_sf) == 0
+    async with db_sf() as session:
+        assert len((await session.execute(select(NormalizedVuln))).scalars().all()) == 1
 
 
 async def test_preserves_low_confidence_in_wordlist(db_sf):

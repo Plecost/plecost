@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy import CursorResult, Result
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
@@ -229,98 +229,87 @@ async def _set_metadata(sf: async_sessionmaker[AsyncSession], key: str, value: s
         await session.commit()
 
 
+_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")  # slugs end up in probe URLs: refuse anything odd
+_WPORG_QUERY = (
+    "?action={action}&request[browse]=popular"  # without browse=popular the themes API returns brand-new empty themes
+    "&request[fields][active_installs]=1&request[fields][version]=1&request[fields][last_updated]=1"
+    "&request[per_page]={per_page}&request[page]={page}"
+)
+_WPORG_PLUGINS_URL = "https://api.wordpress.org/plugins/info/1.2/" + _WPORG_QUERY.replace("{action}", "query_plugins")
+_WPORG_THEMES_URL = "https://api.wordpress.org/themes/info/1.1/" + _WPORG_QUERY.replace("{action}", "query_themes")
+
+
+async def _fetch_wordlist(
+    session_factory: async_sessionmaker[AsyncSession],
+    api_url_template: str,
+    items_key: str,
+    model: type[PluginsWordlist] | type[ThemesWordlist],
+    max_pages: int,
+) -> int:
+    """Page through the popular list of wordpress.org and upsert slug/active_installs/version. Returns rows stored."""
+    per_page = 100
+    collected: dict[str, dict[str, str | int]] = {}
+    for page in range(1, max_pages + 1):
+        try:
+            data = json.loads(await _download_capped(api_url_template.format(page=page, per_page=per_page), _JSON_MAX_BYTES))
+            items = data.get(items_key) if isinstance(data, dict) else None
+        except Exception as exc:
+            logger.warning("wordpress.org %s page %d failed (%s); keeping the %d slugs fetched so far", items_key, page, exc, len(collected))
+            break
+        if not isinstance(items, list) or not items:
+            break
+        for item in items:
+            slug = item.get("slug") if isinstance(item, dict) else None
+            if not isinstance(slug, str) or not _SLUG_RE.match(slug):
+                continue
+            installs = item.get("active_installs")
+            collected[slug] = {
+                "slug": slug, "active_installs": installs if isinstance(installs, int) and installs >= 0 else 0,
+                "latest_version": str(item.get("version") or "")[:50], "last_updated": str(item.get("last_updated") or "")[:30],
+            }
+        if len(items) < per_page:
+            break
+    if not collected:
+        return 0
+
+    async with session_factory() as session:
+        existing = set((await session.execute(select(model.slug))).scalars())
+        rows = list(collected.values())
+        new = [r for r in rows if r["slug"] not in existing]
+        old = [r for r in rows if r["slug"] in existing]
+        if new:  # executemany by primary key: portable across SQLite and PostgreSQL (no ON CONFLICT dialects)
+            await session.execute(insert(model), new)
+        if old:
+            await session.execute(update(model), old)
+        await session.commit()
+    return len(collected)
+
+
 async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
     """
-    Populate active_installs for PluginsWordlist and ThemesWordlist by calling the
-    WordPress.org public API. Only updates slugs already present in the DB (AC-5).
-    If the API is unavailable, logs a warning and returns without crashing (AC-4).
-    Uses paginated requests (100 per page, max 50 pages) per AC-2/AC-8.
+    Fill and refresh PluginsWordlist / ThemesWordlist from the wordpress.org popular lists.
+
+    The published CVE patches carry no wordlist, so this is the only source of the slugs a fast or
+    deep scan walks. Upsert: new slugs are inserted, known ones get fresh active_installs and
+    version. Never raises: if the API is down the scan keeps whatever the DB already has.
     """
-    _MAX_PAGES = 50
-    _PER_PAGE = 100
+    # 50 x 100 plugins = the documented 4750+; 10 x 100 themes = the documented 900+ (deep walks every slug)
+    for url, key, model, pages in (
+        (_WPORG_PLUGINS_URL, "plugins", PluginsWordlist, 50), (_WPORG_THEMES_URL, "themes", ThemesWordlist, 10),
+    ):
+        try:
+            stored = await _fetch_wordlist(sf, url, key, model, pages)
+            logger.info("wordpress.org popular %s: %d stored", key, stored)
+        except Exception as exc:
+            logger.warning("could not sync %s wordlist from WP.org: %s", key, exc)
 
-    async def _fetch_and_update(
-        client: httpx.AsyncClient,
-        session_factory: async_sessionmaker[AsyncSession],
-        api_url_template: str,
-        items_key: str,
-        model: type[PluginsWordlist] | type[ThemesWordlist],
-    ) -> None:
-        """Paginate through WP.org API and update matching slugs in the DB."""
-        # Collect all (slug, active_installs) from the API
-        collected: dict[str, tuple[int, str, str]] = {}
-        for page in range(1, _MAX_PAGES + 1):
-            url = api_url_template.format(page=page, per_page=_PER_PAGE)
-            try:
-                data = json.loads(await _download_capped(url, _JSON_MAX_BYTES))
-            except Exception:
-                # Partial failure: stop fetching more pages but keep what we have
-                break
 
-            items = data.get(items_key, [])
-            if not items:
-                break  # No more results
-
-            for item in items:
-                slug = item.get("slug", "")
-                installs = item.get("active_installs", 0)
-                if slug:
-                    collected[slug] = (int(installs), str(item.get("version") or ""), str(item.get("last_updated") or ""))
-
-            # If we got fewer items than requested, we've reached the last page
-            if len(items) < _PER_PAGE:
-                break
-
-        if not collected:
-            return
-
-        # Update only slugs that exist in the DB (AC-5)
-        async with session_factory() as session:
-            # Retrieve existing slugs from the DB
-            result = await session.execute(select(model.slug))
-            existing_slugs = {row[0] for row in result.fetchall()}
-
-            updates = {slug: vals for slug, vals in collected.items() if slug in existing_slugs}
-            if not updates:
-                return
-
-            # Batch update
-            for slug, (installs, version, last_updated) in updates.items():
-                await session.execute(
-                    update(model).where(model.slug == slug).values(
-                        active_installs=installs, latest_version=version[:50], last_updated=last_updated[:30],
-                    )
-                )
-            await session.commit()
-
-    try:
-        async with httpx.AsyncClient() as client:
-            # Sync plugins
-            plugin_url = (
-                "https://api.wordpress.org/plugins/info/1.2/"
-                "?action=query_plugins"
-                "&request[fields][active_installs]=1"
-                "&request[fields][version]=1"
-                "&request[fields][last_updated]=1"
-                "&request[per_page]={per_page}"
-                "&request[page]={page}"
-            )
-            await _fetch_and_update(client, sf, plugin_url, "plugins", PluginsWordlist)
-
-            # Sync themes
-            theme_url = (
-                "https://api.wordpress.org/themes/info/1.1/"
-                "?action=query_themes"
-                "&request[fields][active_installs]=1"
-                "&request[fields][version]=1"
-                "&request[fields][last_updated]=1"
-                "&request[per_page]={per_page}"
-                "&request[page]={page}"
-            )
-            await _fetch_and_update(client, sf, theme_url, "themes", ThemesWordlist)
-
-    except Exception as exc:
-        logger.warning(f"could not sync active_installs from WP.org: {exc}")
+async def _wordlists_empty(sf: async_sessionmaker[AsyncSession]) -> bool:
+    async with sf() as session:
+        for model in (PluginsWordlist, ThemesWordlist):
+            if (await session.execute(select(model.slug).limit(1))).first() is not None:
+                return False
+    return True
 
 
 async def _clean_low_confidence_records(sf: async_sessionmaker[AsyncSession]) -> int:
@@ -328,8 +317,11 @@ async def _clean_low_confidence_records(sf: async_sessionmaker[AsyncSession]) ->
     Remove normalized_vulns records where match_confidence=0.5 and slug is not
     in any known wordlist. These are fallback records from the old pipeline that
     map CVEs to non-existent WordPress slugs, causing false positives.
+    No-op while both wordlists are empty (every slug would look unknown).
     Returns the number of records deleted.
     """
+    if await _wordlists_empty(sf):
+        return 0
     async with sf() as session:
         # Subquery: slugs present in either wordlist
         known_slugs_q = (
@@ -398,7 +390,8 @@ _EPSS_MAX_LINE_BYTES = 512
 async def _download_capped(url: str, max_bytes: int) -> bytes:
     """GET url (following redirects) and abort as soon as the body exceeds max_bytes."""
     buf = bytearray()
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+    # identity: aiter_raw() skips httpx's decoding, so a gzip-compressed wordpress.org page would arrive undecodable
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"Accept-Encoding": "identity"}) as client:
         async with client.stream("GET", url) as resp:
             resp.raise_for_status()
             async for chunk in resp.aiter_raw():
@@ -614,6 +607,8 @@ async def _run_update(
     await _sync_wp_latest_version(sf)  # cheap; refreshed even when the CVE data is current
     if await _get_metadata(sf, "index_checksum") == remote_checksum and not force_full:
         logger.info("CVE database is already up to date.")
+        if await _wordlists_empty(sf):  # a DB built before the wordlist sync existed: fill it without a full reload
+            await _sync_active_installs(sf)
         _warn_if_stale(await _get_metadata(sf, "index_generated_at"))
         return
 
@@ -658,6 +653,10 @@ async def _run_update(
         result.deleted += deleted
         logger.info("Patch %s: %d upserted, %d removed", info["date"], upserted, deleted)
 
+    # The wordlists come first: the cleanup below keeps only slugs that are in them
+    logger.info("Syncing plugin/theme popularity from WP.org...")
+    await _sync_active_installs(sf)
+
     # Only after every download verified and applied: never delete data on a failed fetch
     cleaned = await _clean_low_confidence_records(sf)
     if cleaned > 0:
@@ -671,8 +670,6 @@ async def _run_update(
     generated_at = index.get("generated_at")
     if isinstance(generated_at, str):
         await _set_metadata(sf, "index_generated_at", generated_at)
-    logger.info("Syncing plugin/theme popularity from WP.org...")
-    await _sync_active_installs(sf)
     logger.info("Syncing CISA Known Exploited Vulnerabilities...")
     await _sync_cisa_kev(sf)
     logger.info("Syncing EPSS scores...")

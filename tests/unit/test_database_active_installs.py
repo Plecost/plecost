@@ -6,7 +6,7 @@ AC-1: active_installs are updated from WP.org API mock after call
 AC-2: pagination works across multiple pages
 AC-3: get_plugins_wordlist(N) returns top-N by active_installs DESC
 AC-4: WP.org API failure → function returns without crashing
-AC-5: only updates slugs that exist in DB, does not insert new ones
+AC-5: slugs returned by the API but missing from the DB are inserted (the wordlists are filled from here)
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ THEME_API_BASE = "https://api.wordpress.org/themes/info/1.1/"
 def _plugin_api_url(page: int = 1, per_page: int = 100) -> str:
     return (
         f"{PLUGIN_API_BASE}"
-        f"?action=query_plugins"
+        f"?action=query_plugins&request[browse]=popular"
         f"&request[fields][active_installs]=1"
         f"&request[fields][version]=1"
         f"&request[fields][last_updated]=1"
@@ -43,7 +43,7 @@ def _plugin_api_url(page: int = 1, per_page: int = 100) -> str:
 def _theme_api_url(page: int = 1, per_page: int = 100) -> str:
     return (
         f"{THEME_API_BASE}"
-        f"?action=query_themes"
+        f"?action=query_themes&request[browse]=popular"
         f"&request[fields][active_installs]=1"
         f"&request[fields][version]=1"
         f"&request[fields][last_updated]=1"
@@ -218,17 +218,17 @@ async def test_ac4_api_http_error_no_crash(populated_sf):
 
 
 # ---------------------------------------------------------------------------
-# AC-5: Only updates existing slugs, does not insert new ones
+# AC-5: Unknown slugs are inserted (upsert)
 # ---------------------------------------------------------------------------
 
 @respx.mock
-async def test_ac5_only_updates_existing_slugs(memory_sf):
-    """_sync_active_installs must not insert new slugs returned by the API."""
+async def test_ac5_inserts_new_slugs_and_updates_existing(memory_sf):
+    """_sync_active_installs inserts slugs missing from the DB and updates the known ones, without duplicates."""
     async with memory_sf() as session:
         session.add(PluginsWordlist(slug="existing-plugin", active_installs=0))
         await session.commit()
 
-    # API returns "existing-plugin" AND "unknown-plugin" (not in DB)
+    # API returns "existing-plugin" AND "unknown-plugin" (not in DB yet)
     respx.get(_plugin_api_url(page=1)).mock(return_value=httpx.Response(200, json={
         "plugins": [
             {"slug": "existing-plugin", "active_installs": 10000},
@@ -242,11 +242,7 @@ async def test_ac5_only_updates_existing_slugs(memory_sf):
     store = CVEStore(memory_sf)
     plugins = await store.get_plugins_wordlist()
 
-    # Only existing-plugin should be in the list
-    assert "existing-plugin" in plugins
-    assert "unknown-plugin" not in plugins
-    # Exactly 1 plugin (no new row inserted)
-    assert len(plugins) == 1
+    assert plugins == ["unknown-plugin", "existing-plugin"]  # both present, most popular first, no duplicate
 
 
 @respx.mock
