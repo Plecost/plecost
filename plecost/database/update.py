@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
 from sqlalchemy import delete, func, select, update
+from sqlalchemy import CursorResult, Result
 from sqlalchemy.exc import IntegrityError
 
 from plecost.database.downloader import (
@@ -31,10 +32,11 @@ from plecost.database.models import (
     ThemesWordlist,
 )
 from plecost.database.patch_applier import apply_patch, get_last_patch_date
+from plecost.database.patch_types import Patch
 from plecost.exceptions import DatabaseLockedError, DatabaseUpdateError
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 logger = logging.getLogger(__name__)
 
@@ -111,9 +113,14 @@ async def _acquire_lease(sf: async_sessionmaker[AsyncSession]) -> str:
             .values(value=expiry)
         )
         await session.commit()
-        if res.rowcount != 1:  # type: ignore[attr-defined]
+        if _rowcount(res) != 1:
             raise DatabaseLockedError("Another update is in progress (update lease is held).")
     return expiry
+
+
+def _rowcount(res: Result[tuple[object, ...]]) -> int:
+    """Rows matched by an UPDATE/DELETE (AsyncSession.execute is typed as the generic Result)."""
+    return res.rowcount if isinstance(res, CursorResult) else -1
 
 
 async def _release_lease(sf: async_sessionmaker[AsyncSession], expiry: str) -> None:
@@ -132,7 +139,7 @@ _LATEST_VERSION_COLUMNS = [
 _KEV_COLUMN = ("normalized_vulns", "kev", "BOOLEAN DEFAULT FALSE")
 
 
-async def _apply_pg_migrations(conn: Any) -> None:
+async def _apply_pg_migrations(conn: AsyncConnection) -> None:
     """Add columns missing on existing PostgreSQL tables (create_all never alters)."""
     from sqlalchemy import text
 
@@ -140,7 +147,7 @@ async def _apply_pg_migrations(conn: Any) -> None:
         await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}"))
 
 
-async def _apply_sqlite_migrations(conn: Any) -> None:
+async def _apply_sqlite_migrations(conn: AsyncConnection) -> None:
     """Add columns introduced after the initial schema release (SQLite ALTER TABLE)."""
     from sqlalchemy import text
 
@@ -188,7 +195,7 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
         session_factory: async_sessionmaker[AsyncSession],
         api_url_template: str,
         items_key: str,
-        model: type,
+        model: type[PluginsWordlist] | type[ThemesWordlist],
     ) -> None:
         """Paginate through WP.org API and update matching slugs in the DB."""
         # Collect all (slug, active_installs) from the API
@@ -223,7 +230,7 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
         # Update only slugs that exist in the DB (AC-5)
         async with session_factory() as session:
             # Retrieve existing slugs from the DB
-            result = await session.execute(select(model.slug))  # type: ignore[attr-defined]
+            result = await session.execute(select(model.slug))
             existing_slugs = {row[0] for row in result.fetchall()}
 
             updates = {slug: vals for slug, vals in collected.items() if slug in existing_slugs}
@@ -233,7 +240,7 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
             # Batch update
             for slug, (installs, version, last_updated) in updates.items():
                 await session.execute(
-                    update(model).where(model.slug == slug).values(  # type: ignore[attr-defined]
+                    update(model).where(model.slug == slug).values(
                         active_installs=installs, latest_version=version[:50], last_updated=last_updated[:30],
                     )
                 )
@@ -328,7 +335,7 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
                 .values(has_exploit=True, kev=True)
             )
             await session.commit()
-            count = result.rowcount  # type: ignore[attr-defined]
+            count = _rowcount(result)
         if count > 0:
             logger.info(f"CISA KEV: {count} CVE(s) marked as KEV")
         else:
@@ -416,7 +423,7 @@ async def _run_update(
             tmp_path = Path(tmp.name)
         try:
             await download_full_json(tmp_path, token)
-            patch_data = json.loads(tmp_path.read_text(encoding="utf-8"))
+            patch_data: Patch = json.loads(tmp_path.read_text(encoding="utf-8"))
             upserted, deleted = await apply_patch(patch_data, sf)
         finally:
             tmp_path.unlink(missing_ok=True)
@@ -427,7 +434,7 @@ async def _run_update(
 
     index = await fetch_index(token)
     raw_patches = index.get("patches")
-    patch_list: list[Any] = list(raw_patches) if isinstance(raw_patches, list) else []
+    patch_list = raw_patches if isinstance(raw_patches, list) else []
     last_patch_date = await get_last_patch_date(sf) or "0000-00-00"
     missing = [p for p in patch_list if isinstance(p, dict) and str(p.get("date", "")) > last_patch_date]
     for info in sorted(missing, key=lambda x: str(x.get("date", ""))):

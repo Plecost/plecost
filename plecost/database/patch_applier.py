@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plecost.database.models import DbMetadata, MagecartDomain, NormalizedVuln, RejectedCve
+from plecost.database.patch_types import MagecartPatch, Patch, PatchRecord
 
 METADATA_KEY_LAST_PATCH = "last_patch_date"
 UPSERT_BATCH_SIZE = 2_000
@@ -17,15 +18,15 @@ logger = logging.getLogger(__name__)
 
 
 async def apply_magecart_patch(
-    patch_data: dict[str, Any], sf: async_sessionmaker[AsyncSession]
+    patch_data: MagecartPatch, sf: async_sessionmaker[AsyncSession]
 ) -> tuple[int, int]:
     """
     Apply a magecart-domains.json patch to the local database.
     Returns (upserted_count, deleted_count).
     Patch format: {"upserts": [...], "deletes": []}
     """
-    upserts: list[dict[str, Any]] = patch_data.get("upserts", [])
-    deletes: list[str] = patch_data.get("deletes", [])
+    upserts = patch_data.get("upserts", [])
+    deletes = patch_data.get("deletes", [])
 
     async with sf() as session:
         # Upserts
@@ -61,15 +62,15 @@ async def apply_magecart_patch(
     return upserted, deleted
 
 
-async def apply_patch(patch_data: dict[str, Any], sf: async_sessionmaker[AsyncSession]) -> tuple[int, int]:
+async def apply_patch(patch_data: Patch, sf: async_sessionmaker[AsyncSession]) -> tuple[int, int]:
     """
     Apply a single JSON patch to the local database.
     Returns (upserted_count, deleted_count).
     Two-phase: validate first, then single transaction.
     """
-    upserts: list[dict[str, Any]] = patch_data.get("upsert", [])
-    deletes: list[str] = patch_data.get("delete", [])
-    patch_date: str = patch_data.get("date", "")
+    upserts = patch_data.get("upsert", [])
+    deletes = patch_data.get("delete", [])
+    patch_date = patch_data.get("date", "")
 
     # Phase 1: validate (before touching DB)
     _validate_patch(upserts)
@@ -99,7 +100,7 @@ async def apply_patch(patch_data: dict[str, Any], sf: async_sessionmaker[AsyncSe
     return upserted, deleted
 
 
-def _validate_patch(upserts: list[dict[str, Any]]) -> None:
+def _validate_patch(upserts: list[PatchRecord]) -> None:
     """Validate upsert records have required fields. Raises ValueError on failure."""
     required = {"cve_id", "software_type", "slug"}
     valid_severities = {"CRITICAL", "HIGH", "MEDIUM", "LOW"}
@@ -119,7 +120,7 @@ def _validate_patch(upserts: list[dict[str, Any]]) -> None:
             )
 
 
-def _build_values(record: dict[str, Any]) -> dict[str, Any]:
+def _build_values(record: PatchRecord) -> dict[str, Any]:
     """Build a values dict from a patch record for use in upserts."""
     # AC-5: coerce None → False for has_exploit; None → [] for references
     has_exploit = record.get("has_exploit")
@@ -151,10 +152,10 @@ def _build_values(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _apply_upserts(session: AsyncSession, upserts: list[dict[str, Any]]) -> int:
+async def _apply_upserts(session: AsyncSession, upserts: list[PatchRecord]) -> int:
     """Upsert CVE records. Remote is source of truth (overwrites local)."""
     # AC-4: deduplicate by (cve_id, slug) — last record in the batch wins
-    deduped: dict[tuple[str, str], dict[str, Any]] = {}
+    deduped: dict[tuple[str, str], PatchRecord] = {}
     for record in upserts:
         deduped[(record["cve_id"], record["slug"])] = record
     deduped_records = list(deduped.values())

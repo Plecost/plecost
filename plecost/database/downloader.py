@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from plecost.database.patch_types import MagecartPatch, Patch, PatchIndex
+
 logger = logging.getLogger(__name__)
 
 GITHUB_REPO = "Plecost/plecost-db"
@@ -56,7 +58,7 @@ async def _fetch_bytes(client: httpx.AsyncClient, url: str) -> bytes:
                 raise
             delay = 2 ** attempt + random.uniform(0, 1)
             await asyncio.sleep(delay)
-    raise last_exc  # type: ignore[misc]
+    raise last_exc or RuntimeError(f"no attempts made for {url}")
 
 
 async def _stream_to_file(client: httpx.AsyncClient, url: str, dest: Path) -> None:
@@ -75,7 +77,7 @@ async def fetch_remote_index_checksum(token: str | None = None) -> str:
     return data.decode().strip()
 
 
-async def fetch_index(token: str | None = None) -> dict[str, object]:
+async def fetch_index(token: str | None = None) -> PatchIndex:
     """Download and return the full index.json, verifying its SHA256 checksum."""
     # Fetch checksum with a separate client to avoid shared connection state
     checksum_headers = _make_headers(token, INDEX_CHECKSUM_URL)
@@ -95,7 +97,7 @@ async def fetch_index(token: str | None = None) -> dict[str, object]:
             f"SHA256 mismatch for index.json: expected {expected_sha256}, got {actual}"
         )
 
-    result: dict[str, object] = json.loads(data)
+    result: PatchIndex = json.loads(data)
     return result
 
 
@@ -125,10 +127,10 @@ async def download_full_json(dest: Path, token: str | None = None) -> None:
             f"expected {expected_sha256}, got {actual}"
         )
 
-    raise last_exc  # type: ignore[misc]
+    raise last_exc or RuntimeError("no download attempts made")
 
 
-async def download_patch(url: str, expected_sha256: str, token: str | None = None) -> dict[str, object]:
+async def download_patch(url: str, expected_sha256: str, token: str | None = None) -> Patch:
     """Download a single daily patch JSON and verify its SHA256. Returns parsed JSON."""
     headers = _make_headers(token, url)
     async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers=headers) as client:
@@ -140,7 +142,7 @@ async def download_patch(url: str, expected_sha256: str, token: str | None = Non
             f"SHA256 mismatch for {url}: expected {expected_sha256}, got {actual}"
         )
 
-    result: dict[str, object] = json.loads(data)
+    result: Patch = json.loads(data)
     return result
 
 
@@ -166,7 +168,7 @@ def _make_headers(token: str | None, url: str = "") -> dict[str, str]:
     return headers
 
 
-async def download_magecart_domains(token: str | None = None) -> dict[str, object]:
+async def download_magecart_domains(token: str | None = None) -> MagecartPatch:
     """Download magecart-domains.json and verify its SHA256. Returns parsed JSON."""
     headers = _make_headers(token, MAGECART_DOMAINS_URL)
     async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers=headers) as client:
@@ -183,7 +185,7 @@ async def download_magecart_domains(token: str | None = None) -> dict[str, objec
             f"SHA256 mismatch for magecart-domains.json: expected {expected_sha256}, got {actual}"
         )
 
-    result: dict[str, object] = json.loads(data)
+    result: MagecartPatch = json.loads(data)
     return result
 
 

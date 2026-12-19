@@ -69,7 +69,9 @@ def is_outdated(installed: str | None, latest: str | None) -> bool:
 
 
 def is_abandoned(last_updated: str | None) -> bool:
+    if not last_updated:
+        return False
     try:
-        return bool(last_updated) and date.fromisoformat(last_updated[:10]) < date.today() - ABANDONED_AFTER  # type: ignore[index]
+        return date.fromisoformat(last_updated[:10]) < date.today() - ABANDONED_AFTER
     except ValueError:
         return False

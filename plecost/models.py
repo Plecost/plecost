@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import InitVar, asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -113,6 +113,11 @@ def derive_finding_category(finding_id: str) -> str:
 
 @dataclass
 class Finding:
+    """A scan finding.
+
+    `cvss_score` is the original field and is kept as a deprecated alias of `cvss`;
+    both are filled from whichever one is given and must agree if both are.
+    """
     id: str                      # "PC-MCFG-001" — stable permanent ID
     remediation_id: str          # "REM-MCFG-001" — stable permanent ID
     title: str
@@ -139,6 +144,13 @@ class Finding:
     def __post_init__(self) -> None:
         if not self.category:
             self.category = derive_finding_category(self.id)
+        # cvss_score is the deprecated alias of cvss: keep both populated and equal
+        if self.cvss is None:
+            self.cvss = self.cvss_score
+        elif self.cvss_score is None:
+            self.cvss_score = self.cvss
+        elif self.cvss != self.cvss_score:
+            raise ValueError(f"Finding {self.id}: cvss={self.cvss} conflicts with cvss_score={self.cvss_score}")
 
 
 @dataclass
@@ -315,3 +327,10 @@ class ScanOptions:
     plugin_wordlist_size: int | None = None  # None = 150 in fast mode, all in deep mode
     theme_wordlist_size: int | None = None  # None = 50 in fast mode, all in deep mode
     max_evidence_chars: int | None = 4000  # cap on evidence strings stored in findings
+    # Never valid: only present so a mistaken ScanOptions(user=..., password=...) gets a useful hint
+    user: InitVar[str | None] = None
+    password: InitVar[str | None] = None
+
+    def __post_init__(self, user: str | None, password: str | None) -> None:
+        if user is not None or password is not None:
+            raise TypeError("ScanOptions has no 'user'/'password': use credentials=(user, password)")

@@ -8,7 +8,10 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plecost.database.store import CVEStore
 
 from plecost.exceptions import DatabaseNotFoundError
 from plecost.engine.context import ScanContext
@@ -135,7 +138,7 @@ class Scanner:
 
     async def _init_cve_store(
         self,
-    ) -> tuple[Any, str, str | None, str | None, list[str], list[str]]:
+    ) -> tuple[CVEStore | None, str, str | None, str | None, list[str], list[str]]:
         """Open the CVE store. Returns (store, status, db_date, error, plugin_wl, theme_wl).
 
         The store is returned even on a late failure so the caller can dispose it.
@@ -177,7 +180,7 @@ class Scanner:
         status = "ok" if plugin_wl else "empty"
         return store, status, db_date, None if plugin_wl else "CVE database has no plugin data", plugin_wl, theme_wl
 
-    def _build_modules(self, store: Any, plugin_wl: list[str], theme_wl: list[str]) -> list[ScanModule]:
+    def _build_modules(self, store: CVEStore | None, plugin_wl: list[str], theme_wl: list[str]) -> list[ScanModule]:
         modules: list[ScanModule] = [
             FingerprintModule(), WAFModule(),
             PluginsModule(wordlist=plugin_wl, store=store),

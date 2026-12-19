@@ -27,7 +27,7 @@ class Scheduler:
         self._on_module_start = on_module_start
         self._on_module_done = on_module_done
 
-    async def run(self, ctx: ScanContext, http: PlecostHTTPClient | None) -> None:
+    async def run(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         skip = set(ctx.opts.skip_modules)
         only = set(ctx.opts.modules) if ctx.opts.modules else None
         passive = ctx.opts.passive_only
@@ -54,7 +54,7 @@ class Scheduler:
                 if self._on_module_start:
                     self._on_module_start(m.name)
                 try:
-                    await asyncio.wait_for(m.run(ctx, http), timeout)  # type: ignore[arg-type]
+                    await asyncio.wait_for(m.run(ctx, http), timeout)
                     ctx.set_status(m.name, "completed")
                 except TimeoutError:
                     ctx.set_status(m.name, "timed_out")

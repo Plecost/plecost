@@ -4,12 +4,14 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import event
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import ConnectionPoolEntry
 
 
 def make_engine(db_url: str) -> AsyncEngine:
@@ -25,7 +27,7 @@ def make_engine(db_url: str) -> AsyncEngine:
 
         # AC-1: WAL mode reduces SQLITE_BUSY under concurrent reads (run_many)
         @event.listens_for(engine.sync_engine, "connect")
-        def set_wal_mode(dbapi_conn, connection_record):  # type: ignore[no-untyped-def]
+        def set_wal_mode(dbapi_conn: DBAPIConnection, connection_record: ConnectionPoolEntry) -> None:
             cursor = dbapi_conn.cursor()
             cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()

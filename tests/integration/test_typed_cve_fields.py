@@ -57,8 +57,10 @@ async def test_scan_populates_typed_cve_fields(db_url):
     assert (f.installed_version, f.fixed_version) == ("8.1.0", "8.3.0")
     assert f.affected_range == "8.0.0–8.3.0"
     assert f.cvss == 9.8 and f.cvss_vector is None
+    assert f.cvss_score == f.cvss  # deprecated alias stays consistent through a real scan
 
     d = next(x for x in result.to_dict()["findings"] if x["id"] == f.id)
     assert d["cve_id"] == "CVE-2024-TYPED" and d["fixed_version"] == "8.3.0"
+    assert d["cvss"] == d["cvss_score"] == 9.8
     assert d["has_exploit"] is True and d["evidence"]["cve_id"] == "CVE-2024-TYPED"
     assert '"installed_version": "8.1.0"' in JSONReporter(result).to_string()
