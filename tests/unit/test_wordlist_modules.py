@@ -55,6 +55,7 @@ async def test_network_error_is_failure_not_install(mod_cls, path):
         respx.get(f"https://example.com/wp-content/{path.format('gone')}").mock(return_value=httpx.Response(404))
         for slug in compromised_slugs():  # premium oracle probes (plugins only) are not under test here
             respx.route(url__regex=rf".*/plugins/{slug}/.*").mock(return_value=httpx.Response(404))
+        respx.route(url__regex=r"https://example\.com/(wp-json|\?rest_route).*").mock(return_value=httpx.Response(404))  # REST namespace discovery
         async with PlecostHTTPClient(ctx.opts) as http:
             await mod_cls(wordlist=["boom", "timeout", "gone"]).run(ctx, http)
     assert (ctx.plugins or ctx.themes) == []
