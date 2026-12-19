@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from plecost.database.models import (
+    DbMetadata,
     MagecartDomain,
     NormalizedVuln,
     PluginsWordlist,
@@ -103,6 +104,12 @@ class CVEStore:
         """Date of the last applied patch (db_metadata), or None."""
         from plecost.database.patch_applier import get_last_patch_date
         return await get_last_patch_date(self._sf)
+
+    async def get_wp_latest_version(self) -> str | None:
+        """Latest WordPress core version stored by update-db, or None."""
+        async with self._sf() as session:
+            row = await session.get(DbMetadata, "wp_latest_version")
+            return str(row.value) if row else None
 
     async def get_rejected_ids(self) -> set[str]:
         """Return all cve_ids present in rejected_cves."""

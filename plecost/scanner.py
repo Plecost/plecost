@@ -209,7 +209,7 @@ class Scanner:
             BruteForceModule(),
             TimThumbModule(),
             EmergencyScriptsModule(),
-            WPHardeningModule(),
+            WPHardeningModule(store),
             BruteModule(),
         ]
         if store is not None:

@@ -635,7 +635,7 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
     "PC-WPH-001": {
         "title": "WordPress version is outdated",
         "severity": "MEDIUM",
-        "description": "The detected WordPress version is older than the known latest version (6.8.1). Outdated WordPress installations may be vulnerable to publicly disclosed security issues.",
+        "description": "The detected WordPress version is older than the known latest version. Outdated WordPress installations may be vulnerable to publicly disclosed security issues.",
         "remediation": "Update WordPress to the latest version immediately via Dashboard > Updates or WP-CLI: wp core update.",
         "references": [
             "https://wordpress.org/news/category/releases/",

@@ -43,7 +43,7 @@ async def test_no_finding_for_latest_version():
 
 async def test_no_finding_for_newer_version():
     """AC-10: version > KNOWN_LATEST_VERSION → no finding."""
-    ctx = _make_ctx("7.0.0")
+    ctx = _make_ctx("99.0.0")
     async with respx.mock:
         respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
         async with PlecostHTTPClient(ctx.opts) as http:
@@ -152,8 +152,8 @@ async def test_ac4_version_6_9_triggers_finding():
 
 # AC-4: wordpress_version="7.0" → NO finding (version == latest, not outdated)
 async def test_ac4_version_7_0_no_finding():
-    """AC-4: wordpress_version=7.0 == KNOWN_LATEST_VERSION=7.0 → NO finding."""
-    ctx = _make_ctx("7.0")
+    """AC-4: wordpress_version == KNOWN_LATEST_VERSION → NO finding."""
+    ctx = _make_ctx(KNOWN_LATEST_VERSION)
     async with respx.mock:
         respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
         async with PlecostHTTPClient(ctx.opts) as http:
@@ -188,3 +188,26 @@ async def test_ac4_version_none_no_finding():
     assert ctx.findings == [], (
         "AC-4: wordpress_version=None → module must do early return, no finding emitted"
     )
+
+
+async def test_latest_version_from_store_overrides_literal():
+    class _Store:
+        async def get_wp_latest_version(self):
+            return "99.1"
+
+    ctx = _make_ctx("99.0")
+    async with PlecostHTTPClient(ctx.opts) as http:
+        await WPHardeningModule(_Store()).run(ctx, http)
+    assert ctx.findings[0].evidence["latest_known_version"] == "99.1"
+
+
+async def test_store_failure_or_empty_falls_back_to_literal():
+    class _Broken:
+        async def get_wp_latest_version(self):
+            raise RuntimeError("locked")
+
+    for store in (_Broken(), None):
+        ctx = _make_ctx("1.0")
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await WPHardeningModule(store).run(ctx, http)
+        assert ctx.findings[0].evidence["latest_known_version"] == KNOWN_LATEST_VERSION

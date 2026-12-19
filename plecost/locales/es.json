@@ -659,7 +659,7 @@
     },
     "pc_wph_001": {
       "title": "La versión de WordPress está desactualizada",
-      "description": "La versión de WordPress detectada es anterior a la última versión conocida (6.8.1). Las instalaciones de WordPress desactualizadas pueden ser vulnerables a problemas de seguridad divulgados públicamente.",
+      "description": "La versión de WordPress detectada es anterior a la última versión conocida. Las instalaciones de WordPress desactualizadas pueden ser vulnerables a problemas de seguridad divulgados públicamente.",
       "remediation": "Actualizar WordPress a la última versión inmediatamente via Panel > Actualizaciones o WP-CLI: wp core update."
     },
     "pc_usr_003": {

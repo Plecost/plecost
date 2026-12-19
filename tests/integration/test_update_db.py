@@ -46,6 +46,8 @@ def _mock_github(router: respx.MockRouter) -> None:
     router.get(dl.FULL_JSON_URL).mock(return_value=httpx.Response(200, content=FULL))
     router.get(PATCH_URL).mock(return_value=httpx.Response(200, content=PATCH))
     router.get(KEV_URL).mock(return_value=httpx.Response(200, json={"vulnerabilities": [{"cveID": "CVE-2026-0002"}]}))
+    router.get(dl.WP_VERSION_CHECK_URL).mock(
+        return_value=httpx.Response(200, json={"offers": [{"version": "7.2"}, {"version": "7.1.5"}]}))
     router.route(url__regex=r".*").mock(return_value=httpx.Response(404))
 
 
@@ -79,6 +81,7 @@ async def test_update_db_end_to_end(db_url, respx_mock):
     status = await db_status(db_url)
     assert status.available and status.vuln_count >= 2
     assert status.index_checksum == _sha(INDEX)
+    assert status.wp_latest_version == "7.2"
 
     # Second run: checksum unchanged -> short-circuit; lease must have been released
     again = await update_db(db_url)
@@ -140,3 +143,31 @@ async def test_concurrent_update_db_only_one_wins_and_store_reads(db_url, respx_
         assert sorted(v.cve_id for v in vulns) == ["CVE-2026-0001", "CVE-2026-0002"]
     finally:
         await store.dispose()
+
+
+async def test_wp_latest_version_failure_is_not_fatal(tmp_path, respx_mock):
+    url = f"sqlite+aiosqlite:///{tmp_path / 'wp.db'}"
+    _mock_github(respx_mock)
+    respx_mock.get(dl.WP_VERSION_CHECK_URL).mock(return_value=httpx.Response(200, json={"offers": [{"version": "<script>"}]}))
+    res = await update_db(url)
+    assert res.updated
+    assert (await db_status(url)).wp_latest_version is None
+
+
+async def test_scan_uses_stored_wp_latest_version(tmp_path):
+    from plecost.models import ScanOptions
+    from plecost.scanner import Scanner
+
+    url = f"sqlite+aiosqlite:///{tmp_path / 'scan.db'}"
+    with respx.mock(assert_all_called=False) as gh:
+        _mock_github(gh)
+        gh.get(dl.WP_VERSION_CHECK_URL).mock(return_value=httpx.Response(200, json={"offers": [{"version": "88.0"}]}))
+        await update_db(url)
+    with respx.mock(assert_all_called=False) as target:
+        target.get("https://wp.test/").mock(return_value=httpx.Response(
+            200, text='<meta name="generator" content="WordPress 87.0" />'))
+        target.route(url__regex=r"https://wp\.test/.*").mock(return_value=httpx.Response(404))
+        result = await Scanner(ScanOptions(
+            url="https://wp.test", modules=["fingerprint", "wp_hardening"], db_url=url, passive_only=True)).run()
+    f = next(f for f in result.findings if f.id == "PC-WPH-001")
+    assert f.evidence["latest_known_version"] == "88.0"

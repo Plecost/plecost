@@ -21,6 +21,7 @@ from plecost.database.downloader import (
     download_patch,
     fetch_index,
     fetch_remote_index_checksum,
+    fetch_wp_latest_version,
 )
 from plecost.database.engine import make_engine, make_session_factory
 from plecost.database.local_patches import apply_local_corrections
@@ -65,6 +66,7 @@ class DbStatus:
     index_checksum: str | None
     vuln_count: int
     error: str | None
+    wp_latest_version: str | None = None
 
 
 def _plecost_version() -> str:
@@ -334,6 +336,14 @@ async def _clean_low_confidence_records(sf: async_sessionmaker[AsyncSession]) ->
         return deleted
 
 
+async def _sync_wp_latest_version(sf: async_sessionmaker[AsyncSession]) -> None:
+    """Store the latest WordPress core version (db_metadata wp_latest_version); never raises."""
+    try:
+        await _set_metadata(sf, "wp_latest_version", await fetch_wp_latest_version())
+    except Exception as exc:
+        logger.warning("WordPress latest version sync failed: %s", exc)
+
+
 async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
     """Update has_exploit=True for CVEs listed in the CISA Known Exploited Vulnerabilities catalog.
 
@@ -470,6 +480,7 @@ async def _run_update(
 
     result.index_checksum = remote_checksum
     result.last_patch_date = await get_last_patch_date(sf)
+    await _sync_wp_latest_version(sf)  # cheap; refreshed even when the CVE data is current
     if await _get_metadata(sf, "index_checksum") == remote_checksum and not force_full:
         logger.info("CVE database is already up to date.")
         return
@@ -539,8 +550,9 @@ async def db_status(db_url: str | None = None) -> DbStatus:
                 count = (await session.execute(select(func.count()).select_from(NormalizedVuln))).scalar_one()
             last = await get_last_patch_date(sf)
             checksum = await _get_metadata(sf, "index_checksum")
+            wp_latest = await _get_metadata(sf, "wp_latest_version")
         finally:
             await engine.dispose()
     except Exception as exc:
         return DbStatus(False, None, None, 0, str(exc))
-    return DbStatus(count > 0 or last is not None, last, checksum, int(count), None)
+    return DbStatus(count > 0 or last is not None, last, checksum, int(count), None, wp_latest)

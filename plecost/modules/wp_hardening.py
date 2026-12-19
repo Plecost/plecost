@@ -3,13 +3,16 @@ WordPress Hardening module — AC-10
 
 Checks if the detected WordPress version is older than the known latest version.
 
-KNOWN_LATEST_VERSION: "7.0" (hardcoded; last verified: 2026-05-24)
+KNOWN_LATEST_VERSION: "7.2" (hardcoded fallback; verified 2026-12-19). The scan prefers the
+version stored by `plecost update-db` (db_metadata wp_latest_version).
 Overridable via: ctx.opts.module_options.get("hardening", {}).get("latest_version")
 
 Finding:
   - PC-WPH-001 (MEDIUM): WordPress version is outdated
 """
 from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 from packaging.version import InvalidVersion, Version
 
@@ -19,12 +22,18 @@ from plecost.i18n import t
 from plecost.models import Finding, Severity
 from plecost.modules.base import ScanModule
 
-KNOWN_LATEST_VERSION = "7.0"  # Last verified: 2026-05-24
+if TYPE_CHECKING:
+    from plecost.database.store import CVEStore
+
+KNOWN_LATEST_VERSION = "7.2"  # Fallback, last verified: 2026-12-19
 
 
 class WPHardeningModule(ScanModule):
     name = "wp_hardening"
     depends_on = ["fingerprint"]
+
+    def __init__(self, store: CVEStore | None = None) -> None:
+        self._store = store
 
     async def run(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         if not ctx.is_wordpress and not ctx.opts.force:
@@ -34,10 +43,13 @@ class WPHardeningModule(ScanModule):
             return
 
         # Allow override via module_options
-        latest_str = (
-            ctx.opts.module_options.get("hardening", {}).get("latest_version")
-            or KNOWN_LATEST_VERSION
-        )
+        latest_str = ctx.opts.module_options.get("hardening", {}).get("latest_version")
+        if not latest_str and self._store is not None:
+            try:
+                latest_str = await self._store.get_wp_latest_version()
+            except Exception:
+                latest_str = None  # old/locked DB: fall back to the literal
+        latest_str = latest_str or KNOWN_LATEST_VERSION
 
         try:
             detected = Version(ctx.wordpress_version)

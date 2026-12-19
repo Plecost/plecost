@@ -700,7 +700,7 @@
     },
     "pc_wph_001": {
       "title": "WordPress version is outdated",
-      "description": "The detected WordPress version is older than the known latest version (6.8.1). Outdated WordPress installations may be vulnerable to publicly disclosed security issues.",
+      "description": "The detected WordPress version is older than the known latest version. Outdated WordPress installations may be vulnerable to publicly disclosed security issues.",
       "remediation": "Update WordPress to the latest version immediately via Dashboard > Updates or WP-CLI: wp core update."
     },
     "pc_bru_008": {

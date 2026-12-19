@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import random
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -38,6 +39,9 @@ MAX_INDEX_BYTES = 5 * 1024 * 1024
 MAX_PATCH_BYTES = 50 * 1024 * 1024
 MAX_FULL_BYTES = 150 * 1024 * 1024  # real full.json is ~31 MB; ~5x headroom
 _MAX_SMALL_BYTES = 1024 * 1024  # checksums and other tiny files
+
+WP_VERSION_CHECK_URL = "https://api.wordpress.org/core/version-check/1.7/"  # fixed, https only, no redirects
+_WP_VERSION_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){1,3}$")
 
 
 def _is_allowed_url(url: str) -> bool:
@@ -118,6 +122,17 @@ async def _stream_to_file(client: httpx.AsyncClient, url: str, dest: Path, max_b
         except ValueError:
             dest.unlink(missing_ok=True)
             raise
+
+
+async def fetch_wp_latest_version() -> str:
+    """Latest stable WordPress core version from api.wordpress.org (size-capped, validated)."""
+    async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+        data = await _fetch_bytes(client, WP_VERSION_CHECK_URL)
+    offers = json.loads(data)["offers"]
+    version = str(offers[0]["version"])
+    if not _WP_VERSION_RE.match(version):
+        raise ValueError(f"Unexpected WordPress version string: {version[:32]!r}")
+    return version
 
 
 async def fetch_remote_index_checksum(token: str | None = None) -> str:
