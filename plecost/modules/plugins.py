@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from functools import lru_cache
+from importlib import resources
 from typing import TYPE_CHECKING
 
 import httpx
@@ -30,9 +32,45 @@ _MAX_WPORG_ERRORS = 10
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 
 
+_CHANGELOG_BLOCK_RE = re.compile(r'==\s*Changelog\s*==(.{0,20000})', re.IGNORECASE | re.DOTALL)
+_CHANGELOG_ENTRY_RE = re.compile(r'^=\s*v?(\d+(?:\.\d+){1,3})[^\n=]*=\s*$', re.MULTILINE)
+# A changelog.txt / CHANGELOG.md line that starts with a version (optionally a markdown/readme heading).
+_CHANGELOG_FILE_RE = re.compile(r'^[ \t]*(?:#{1,6}[ \t]*|=[ \t]*)?\[?v?(\d+\.\d+(?:\.\d+){0,3})\]?', re.MULTILINE)
+_NS_RE = re.compile(r'"([a-z0-9][a-z0-9._-]*/v?\d[^"/]*)"')
+_MAX_REST_BYTES = 2_000_000
+_MAX_CHANGELOG_FILES = 50  # plugins without a version that get changelog.txt / CHANGELOG.md probes
+_REST_PATHS = ("/wp-json/?_fields=namespaces", "/?rest_route=/&_fields=namespaces")
+
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _WPORG_API = "https://api.wordpress.org/plugins/info/1.2/"
 _MAX_WPORG_BYTES = 1_048_576
+
+
+@lru_cache(maxsize=1)
+def _rest_namespaces() -> dict[str, str]:
+    """namespace -> slug from plecost/data/rest_namespaces.json ({} when the file is missing)."""
+    try:
+        raw = resources.files("plecost.data").joinpath("rest_namespaces.json").read_text(encoding="utf-8")
+        ns = json.loads(raw).get("namespaces", {})
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in ns.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(ns, dict) else {}
+
+
+def _readme_version(text: str) -> str | None:
+    """Stable tag, else the first "= x.y.z =" entry under "== Changelog ==" (trunk tags land here)."""
+    if m := _VER_RE.search(text):
+        return m.group(1)
+    if (b := _CHANGELOG_BLOCK_RE.search(text)) and (e := _CHANGELOG_ENTRY_RE.search(b.group(1))):
+        return e.group(1)
+    return None
+
+
+def _changelog_file_version(text: str) -> str | None:
+    head = text[:20000]
+    if "<" in head[:200] or "<html" in head.lower():
+        return None  # an HTML error/soft-404 page, not a changelog
+    return m.group(1) if (m := _CHANGELOG_FILE_RE.search(head)) else None
 
 
 async def _wporg_status(client: httpx.AsyncClient, slug: str) -> tuple[str, dict[str, object]]:
@@ -81,11 +119,11 @@ class PluginsModule(ScanModule):
         found: dict[str, str | None] = {}  # slug -> version
         active: set[str] = set()  # slugs confirmed by an active readme.txt probe
         tally = Tally(ctx, self.name)
+        premium = set(compromised_slugs())  # version only from their oracle file, never from ?ver=
         try:
             r = await http.get(ctx.url + "/")
             # ?ver= equal to the core version is WordPress's default for unversioned assets
             core_ver = ctx.wordpress_version or (am.group(1) if (am := _ASSET_VER_RE.search(r.text)) else None)
-            premium = set(compromised_slugs())  # version only from their oracle file, never from ?ver=
             ignored = 0
             for m in _PLUGIN_PATH_RE.finditer(r.text):
                 slug = m.group(1)
@@ -105,6 +143,14 @@ class PluginsModule(ScanModule):
         except Exception as exc:
             tally.fail(ctx.url + "/", exc)
 
+        # Stealth plugins: one GET to the REST index (also in passive mode) maps namespaces to slugs.
+        rest: set[str] = set()
+        known = _rest_namespaces()
+        if known:
+            for slug in await self._rest_slugs(ctx, http, tally, known):
+                rest.add(slug)
+                found.setdefault(slug, None)
+
         # Active: brute-force wordlist
         # First probe a nonexistent slug to establish the 404 baseline.
         # Some servers return non-404 for nonexistent paths (WAF blanket block or WordPress
@@ -112,7 +158,7 @@ class PluginsModule(ScanModule):
         baseline_is_404 = True
         baseline_is_soft_200 = False  # server returns 200 for non-existent paths
         if ctx.opts.passive_only:
-            await self._finish(ctx, found, active, tally)
+            await self._finish(ctx, found, active, tally, rest)
             return
         try:
             probe = await http.get(f"{ctx.url}/wp-content/plugins/__plecost_probe__/readme.txt")
@@ -138,15 +184,15 @@ class PluginsModule(ScanModule):
                 if exists:
                     active.add(slug)
                     ver = None
-                    if r.status_code == 200 and (m := _VER_RE.search(r.text)):
-                        ver = m.group(1)
+                    if r.status_code == 200:
+                        ver = _readme_version(r.text)
                     if slug not in found:
                         found[slug] = ver
                     elif ver:
                         # readme.txt "Stable tag" is authoritative; always prefer it
                         # over the ?ver= picked up from passive HTML scanning
                         found[slug] = ver
-                elif baseline_is_soft_200 and slug in found:
+                elif baseline_is_soft_200 and slug in found and slug not in rest:
                     # In a soft-200 environment the server returns 200 for
                     # everything, so the only way to confirm a plugin is absent
                     # is failing the content validation above (exists=False).
@@ -164,7 +210,8 @@ class PluginsModule(ScanModule):
         # Active check for plugins found passively but not in the wordlist:
         # they have no version yet, so try to fetch their readme.txt directly.
         wordlist_set = set(self._wordlist)
-        no_version = [slug for slug, ver in found.items() if ver is None and slug not in wordlist_set]
+        no_version = [slug for slug, ver in found.items()
+                      if ver is None and (slug not in wordlist_set or slug in rest)]
         if no_version:
             async def fetch_passive_version(slug: str) -> None:
                 url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
@@ -176,13 +223,29 @@ class PluginsModule(ScanModule):
                             # found in the HTML so installation is confirmed; keep it
                             # with version=None rather than discarding it entirely.
                             return
-                        if m := _VER_RE.search(r.text):
-                            found[slug] = m.group(1)
+                        if ver := _readme_version(r.text):
+                            found[slug] = ver
                             active.add(slug)
                 except Exception as exc:
                     tally.fail(url, exc)
 
             await run_pool(no_version, ctx.opts.concurrency, fetch_passive_version)
+
+        # Still no version: changelog.txt, then CHANGELOG.md (capped; the ?ver= from the HTML is already in found).
+        async def fetch_changelog(slug: str) -> None:
+            for file in ("changelog.txt", "CHANGELOG.md"):
+                url = f"{ctx.url}/wp-content/plugins/{slug}/{file}"
+                try:
+                    r = await http.get(url)
+                except Exception as exc:
+                    tally.fail(url, exc)
+                    continue
+                if r.status_code == 200 and (ver := _changelog_file_version(r.text)):
+                    found[slug] = ver
+                    return
+
+        still = [s for s, v in found.items() if v is None and s not in premium and _SLUG_RE.match(s)]
+        await run_pool(still[:_MAX_CHANGELOG_FILES], ctx.opts.concurrency, fetch_changelog)
 
         # Premium plugins with a known supply-chain incident are not in the wordlist: read the
         # public file that exposes their version (readme.txt or a changelog), a handful of GETs.
@@ -199,11 +262,36 @@ class PluginsModule(ScanModule):
 
         await asyncio.gather(*(probe_oracle(p) for p in oracle_probes()))  # a handful, not a wordlist
 
-        await self._finish(ctx, found, active, tally)
+        await self._finish(ctx, found, active, tally, rest)
+
+    async def _rest_slugs(
+        self, ctx: ScanContext, http: PlecostHTTPClient, tally: Tally, known: dict[str, str],
+    ) -> list[str]:
+        """Slugs whose REST namespace is advertised by the target (pretty URL first, then ?rest_route=)."""
+        for path in _REST_PATHS:
+            url = ctx.url + path
+            try:
+                r = await http.get(url)
+            except Exception as exc:
+                tally.fail(url, exc)
+                continue
+            if r.status_code != 200 or len(r.content) > _MAX_REST_BYTES:
+                continue
+            try:
+                data = json.loads(r.text)
+                names = [n for n in data["namespaces"] if isinstance(n, str)]
+            except (ValueError, KeyError, TypeError):
+                names = _NS_RE.findall(r.text)  # truncated or wrapped JSON: take the namespace-shaped strings
+            slugs = sorted({known[n] for n in names if n in known and _SLUG_RE.match(known[n])})
+            if slugs or names:
+                return slugs
+        return []
 
     async def _finish(
         self, ctx: ScanContext, found: dict[str, str | None], active: set[str], tally: Tally,
+        rest: set[str] | None = None,
     ) -> None:
+        rest = rest or set()
         tally.done()
         statuses = await self._check_wporg(ctx, list(found))
         closed = {s: info for s, (st, info) in statuses.items() if st == "closed"}
@@ -216,7 +304,7 @@ class PluginsModule(ScanModule):
                 outdated=is_outdated(version, latest), abandoned=is_abandoned(updated),
                 wporg_status=statuses[slug][0] if slug in statuses else None,
             ))
-            method = "active" if slug in active else "passive"
+            method = "active" if slug in active else ("rest" if slug in rest else "passive")
             if is_outdated(version, latest):
                 ctx.add_finding(Finding(
                     id="PC-PLG-001", remediation_id="REM-PLG-001",
