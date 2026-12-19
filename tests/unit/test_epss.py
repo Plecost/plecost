@@ -17,9 +17,9 @@ from plecost.database.store import CVEStore
 from plecost.database.update import _apply_sqlite_migrations, _parse_epss, _sync_epss
 
 CSV = (
-    "#model_version:v2025.03.14,score_date:2025-03-14T12:55:00Z\n"
-    "cve,epss,percentile\nCVE-2024-1,0.5,0.9\nCVE-2024-2,0.01,0.1\nCVE-9999-9,0.7,0.99\nbad,x,y\n"
-).encode()
+    b"#model_version:v2025.03.14,score_date:2025-03-14T12:55:00Z\n"
+    b"cve,epss,percentile\nCVE-2024-1,0.5,0.9\nCVE-2024-2,0.01,0.1\nCVE-9999-9,0.7,0.99\nbad,x,y\n"
+)
 
 
 @pytest.fixture

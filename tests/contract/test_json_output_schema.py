@@ -4,7 +4,7 @@ These tests ensure the JSON output structure doesn't change unexpectedly
 between versions (golden/snapshot testing for the output schema).
 """
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from plecost.models import (
     ScanResult, ScanSummary, Finding, Severity,
 )
@@ -16,7 +16,7 @@ def _make_minimal_result() -> ScanResult:
     return ScanResult(
         scan_id="test-scan-001",
         url="https://example.com",
-        timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        timestamp=datetime(2026, 1, 1, tzinfo=UTC),
         duration_seconds=1.0,
         is_wordpress=True,
         wordpress_version="6.4.2",
