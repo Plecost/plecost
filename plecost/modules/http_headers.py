@@ -53,7 +53,7 @@ class HTTPHeadersModule(ScanModule):
             if header not in headers:
                 ctx.add_finding(Finding(
                     id=fid, remediation_id=rid, title=title, severity=sev,
-                    description=desc, evidence={"url": ctx.url + "/"},
+                    description=desc, evidence={"url": ctx.url + "/", "method": "passive"},
                     remediation=rem, references=["https://securityheaders.com/"],
                     cvss_score=None, module=self.name
                 ))
@@ -66,7 +66,7 @@ class HTTPHeadersModule(ScanModule):
                 title="Server header discloses version",
                 severity=Severity.LOW,
                 description=f"Server header reveals version: {server}",
-                evidence={"server": server},
+                evidence={"server": server, "method": "passive"},
                 remediation="Configure web server to hide version number.",
                 references=[], cvss_score=None, module=self.name
             ))
@@ -79,7 +79,7 @@ class HTTPHeadersModule(ScanModule):
                 title="X-Powered-By header discloses PHP version",
                 severity=Severity.LOW,
                 description=f"X-Powered-By reveals: {powered_by}",
-                evidence={"x-powered-by": powered_by},
+                evidence={"x-powered-by": powered_by, "method": "passive"},
                 remediation="Set expose_php = Off in php.ini.",
                 references=[], cvss_score=None, module=self.name
             ))

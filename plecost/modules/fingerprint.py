@@ -8,6 +8,7 @@ from plecost.models import Finding, Severity
 from plecost.modules.base import ScanModule
 
 _META_RE = re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']WordPress\s*([\d.]+)', re.IGNORECASE)
+_ASSET_VER_RE = re.compile(r'/wp-(?:includes|admin)/[^"\'\s]*\?ver=(\d+\.\d+(?:\.\d+)?)[&"\'\s]')
 _VER_RE = re.compile(r'[Vv]ersion[:\s]+([\d.]+)')
 _GENERATOR_FEED_RE = re.compile(r'<generator>.*?/([\d.]+)</generator>')
 _LINK_API_RE = re.compile(r'rel=["\']https://api\.w\.org/["\']', re.IGNORECASE)
@@ -30,6 +31,8 @@ class FingerprintModule(ScanModule):
     async def run(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         # Try each detection method in order. The first successful one wins.
         if await self._try_meta_generator(ctx, http):
+            return
+        if ctx.opts.passive_only:
             return
         if await self._try_readme(ctx, http):
             return
@@ -56,7 +59,7 @@ class FingerprintModule(ScanModule):
                     title="WordPress version disclosed via meta generator tag",
                     severity=Severity.LOW,
                     description=f"WordPress version {m.group(1)} found in meta generator tag.",
-                    evidence={"url": ctx.url + "/", "match": m.group(0)},
+                    evidence={"url": ctx.url + "/", "match": m.group(0), "method": "passive"},
                     remediation="Remove the generator meta tag. Add to functions.php: "
                                 "remove_action('wp_head', 'wp_generator');",
                     references=["https://wordpress.org/support/article/hardening-wordpress/"],
@@ -64,6 +67,10 @@ class FingerprintModule(ScanModule):
                 ))
                 return True
             # Homepage accessible but no generator tag — still check for WP indicators
+            if m := _ASSET_VER_RE.search(r.text):
+                ctx.is_wordpress = True
+                ctx.wordpress_version = m.group(1)
+                return True
             if "wp-content" in r.text or _LINK_API_RE.search(r.text):
                 ctx.is_wordpress = True
                 return True
@@ -83,7 +90,7 @@ class FingerprintModule(ScanModule):
                     title="WordPress version disclosed via readme.html",
                     severity=Severity.LOW,
                     description=f"WordPress version {m.group(1)} found in /readme.html.",
-                    evidence={"url": ctx.url + "/readme.html"},
+                    evidence={"url": ctx.url + "/readme.html", "method": "active"},
                     remediation="Delete /readme.html from the server.",
                     references=[], cvss_score=None, module=self.name
                 ))

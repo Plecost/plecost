@@ -51,6 +51,11 @@ class ScanContext:
             self._on_progress(module, current, total)
 
     def add_finding(self, finding: Finding) -> None:
+        cap = self.opts.max_evidence_chars
+        if cap is not None:
+            for k, v in finding.evidence.items():
+                if isinstance(v, str) and len(v) > cap:
+                    finding.evidence[k] = v[:cap] + f"…[truncated {len(v) - cap} chars]"
         self.findings.append(finding)
         if self._on_finding:
             self._on_finding(finding)

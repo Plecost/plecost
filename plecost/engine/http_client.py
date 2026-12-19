@@ -37,17 +37,42 @@ class PlecostHTTPClient:
         if self._opts.stealth:
             await asyncio.sleep(random.uniform(0.5, 2.0))
 
-    async def get(self, url: str, **kwargs: Any) -> httpx.Response:
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """Send a request, reading at most opts.max_response_bytes of the body.
+
+        A capped response stays usable (.text/.content) and carries
+        extensions["plecost_truncated"] = True when bytes were dropped.
+        """
         await self._stealth_delay()
-        return await self._client.get(url, **kwargs)
+        cap = self._opts.max_response_bytes
+        if cap is None:
+            return await self._client.request(method, url, **kwargs)
+        send_kwargs = {k: kwargs.pop(k) for k in ("follow_redirects", "auth") if k in kwargs}
+        request = self._client.build_request(method, url, **kwargs)
+        r = await self._client.send(request, stream=True, **send_kwargs)
+        try:
+            body = bytearray()
+            truncated = False
+            async for chunk in r.aiter_bytes():
+                body += chunk
+                if len(body) > cap:
+                    del body[cap:]
+                    truncated = True
+                    break
+        finally:
+            await r.aclose()
+        r._content = bytes(body)  # same state httpx's own aread() leaves behind
+        r.extensions["plecost_truncated"] = truncated
+        return r
+
+    async def get(self, url: str, **kwargs: Any) -> httpx.Response:
+        return await self._request("GET", url, **kwargs)
 
     async def post(self, url: str, **kwargs: Any) -> httpx.Response:
-        await self._stealth_delay()
-        return await self._client.post(url, **kwargs)
+        return await self._request("POST", url, **kwargs)
 
     async def head(self, url: str, **kwargs: Any) -> httpx.Response:
-        await self._stealth_delay()
-        return await self._client.head(url, **kwargs)
+        return await self._request("HEAD", url, **kwargs)
 
     async def __aenter__(self) -> PlecostHTTPClient:
         await self._client.__aenter__()
