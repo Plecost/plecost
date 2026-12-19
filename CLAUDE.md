@@ -56,8 +56,8 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 ```
 
 ## Python Environment
-- Always use `.venv/bin/python -m pytest` — system `python3` is 3.10 and the project needs >=3.11
-- Strict typing: `make typecheck PYTHON=.venv/bin/python` (mypy --strict on public API + engine + database; zero type: ignore)
+- Always use `.venv/bin/python -m pytest` — system `python3` is 3.10 and the project needs >=3.12 (CI matrix 3.12-3.15)
+- Strict typing: `make typecheck PYTHON=.venv/bin/python` (one `mypy --strict` run over the whole `plecost/` package and `tools/`; zero type: ignore, no overrides)
 - PostgreSQL tests run only with `PLECOST_TEST_PG_URL` (throwaway DB, tables are dropped); test through PgBouncer transaction mode
 - Pyright reports false positives everywhere (unused imports, undefined variables in local imports, unused params in test mocks) — ignore them, ruff is the authoritative linter
 - `python3 -m plecost` works via `plecost/__main__.py` → `plecost.cli:app`
@@ -131,7 +131,6 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - `allow_private_networks=False` installs a guarded httpcore backend (connect-time IP check); env proxies are ignored in that mode (see the `allow_private_networks` docstring); a blocked destination yields a `pre-flight` error of kind `blocked`
 - `update-db` verifies `index.json.sig` (Ed25519, `TRUSTED_INDEX_KEYS` in `database/downloader.py`) and fails closed; escape hatch `PLECOST_DB_ALLOW_UNSIGNED=1` / `--allow-unsigned`
 - New retry code uses `tenacity`; `cryptography`, `tenacity`, `httpx<0.29`, `httpcore<2` are pinned runtime deps
-- `make typecheck` strict scope also covers plugins, themes, supply_chain, rest_api, malware_artifacts, catalog
 
 ## Pre-flight Check
 - `Scanner._check_access()` probes the root URL before running any module — if it returns 403, `ScanResult.blocked=True` and the scheduler is skipped entirely

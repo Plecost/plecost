@@ -6,7 +6,7 @@
 
   [![CI](https://github.com/Plecost/plecost/actions/workflows/ci.yml/badge.svg)](https://github.com/Plecost/plecost/actions)
   [![PyPI](https://img.shields.io/pypi/v/plecost.svg)](https://pypi.org/project/plecost/)
-  [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://python.org)
+  [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://python.org)
   [![Docker](https://img.shields.io/badge/docker-ghcr.io%2Fplecost%2Fplecost-blue)](https://ghcr.io/plecost/plecost)
   [![License: PolyForm NC](https://img.shields.io/badge/License-PolyForm%20NC%201.0-lightgrey)](https://polyformproject.org/licenses/noncommercial/1.0.0/)
 </div>
@@ -53,7 +53,7 @@ Plecost was built from scratch to fix the limitations teams hit in production wh
 
 | Capability | Plecost v4 | WPScan |
 |---|:---:|:---:|
-| **Language / runtime** | Python 3.11+ | Ruby |
+| **Language / runtime** | Python 3.12+ | Ruby |
 | **Async concurrent scanning** | ✅ httpx + asyncio | ❌ |
 | **Python library API** | ✅ `from plecost import Scanner` | ❌ |
 | **API key required** | ❌ never | ⚠️ required for CVE data |
