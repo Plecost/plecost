@@ -6,7 +6,7 @@ STRICT_SCOPE = plecost/__init__.py plecost/models.py plecost/scanner.py plecost/
 	plecost/modules/plugins.py plecost/modules/themes.py plecost/modules/supply_chain.py \
 	plecost/modules/rest_api.py plecost/modules/webshells/detectors/malware_artifacts.py \
 	plecost/catalog.py plecost/reporters/sarif.py plecost/reporters/csv_reporter.py \
-	plecost/modules/backups.py plecost/modules/media.py plecost/modules/brute/resume.py
+	plecost/modules/backups.py plecost/modules/media.py plecost/modules/brute/resume.py tools/rest_namespaces.py
 
 .PHONY: typecheck check
 typecheck:
