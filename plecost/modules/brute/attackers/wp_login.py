@@ -16,10 +16,8 @@ from plecost.modules.brute.base import BaseAttacker
 
 
 def _mask_password(pw: str) -> str:
-    """Mask password for evidence: show first and last char only."""
-    if len(pw) <= 3:
-        return pw[:1] + "***"
-    return pw[:1] + "***" + pw[-1:]
+    """Report only the length of a found password, never any of its characters."""
+    return f"*** ({len(pw)} chars)"
 
 _RATE_LIMIT_THRESHOLD = 3
 

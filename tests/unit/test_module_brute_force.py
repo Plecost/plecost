@@ -791,6 +791,7 @@ async def test_passwords_masked_in_evidence(ctx):
         assert success_password not in evidence_str, (
             "AC-14: Plain-text password must not appear in evidence; must be masked"
         )
+        assert "*** (14 chars)" in evidence_str and "su***3" not in evidence_str
 
 
 # ---------------------------------------------------------------------------

@@ -53,3 +53,10 @@ def test_add_finding_strips_terminal_escapes():
     assert f.title == "t[2J"
     assert f.description == "d]0;pwn ok\nline\ttab"
     assert f.evidence == {"files": ["a[31mb", "c"], "k": ["z"]}
+
+
+def test_scan_options_repr_hides_module_options_secrets():
+    from plecost.models import ScanOptions
+
+    opts = ScanOptions(url="https://x.test", module_options={"woocommerce": {"consumer_secret": "cs_topsecret"}})
+    assert "cs_topsecret" not in repr(opts)

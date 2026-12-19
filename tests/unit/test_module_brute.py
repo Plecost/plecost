@@ -233,16 +233,16 @@ async def test_xmlrpc_attacker_no_finding_on_200_without_method_response():
 
 def test_mask_password_xmlrpc():
     """F-5: _mask_password in xmlrpc.py masks correctly."""
-    assert xmlrpc_mask("password") == "p***d"
-    assert xmlrpc_mask("ab") == "a***"
-    assert xmlrpc_mask("abc") == "a***"
+    assert xmlrpc_mask("password") == "*** (8 chars)"
+    assert xmlrpc_mask("ab") == "*** (2 chars)"
+    assert xmlrpc_mask("abc") == "*** (3 chars)"
 
 
 def test_mask_password_wp_login():
     """F-5: _mask_password in wp_login.py masks correctly."""
-    assert wp_mask("password") == "p***d"
-    assert wp_mask("ab") == "a***"
-    assert wp_mask("abc") == "a***"
+    assert wp_mask("password") == "*** (8 chars)"
+    assert wp_mask("ab") == "*** (2 chars)"
+    assert wp_mask("abc") == "*** (3 chars)"
 
 
 async def test_xmlrpc_attacker_credentials_masked_in_evidence():
@@ -263,7 +263,7 @@ async def test_xmlrpc_attacker_credentials_masked_in_evidence():
     assert brute_finding is not None
     creds = brute_finding.evidence.get("credentials", "")
     assert "secretpw" not in creds  # plaintext password must not appear
-    assert "s***w" in creds  # masked form must appear
+    assert "*** (8 chars)" in creds  # masked form must appear
 
 
 async def test_wp_login_attacker_credentials_masked_in_evidence():
@@ -286,7 +286,7 @@ async def test_wp_login_attacker_credentials_masked_in_evidence():
     assert brute_finding is not None
     creds = brute_finding.evidence.get("credentials", "")
     assert "secretpw" not in creds
-    assert "s***w" in creds
+    assert "*** (8 chars)" in creds
 
 
 # -----------------------------------------------------------------------

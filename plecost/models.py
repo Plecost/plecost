@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import base64
 import json
 import re
 from dataclasses import InitVar, asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 
 class Severity(str, Enum):
@@ -130,6 +132,24 @@ def validate_headers(headers: dict[str, str]) -> None:
             raise ValueError(f"Header not allowed: {name}")
         if any(c in value for c in "\r\n\0"):
             raise ValueError(f"Invalid characters in value of header {name}")
+
+
+def strip_url_userinfo(url: str, headers: dict[str, str]) -> tuple[str, dict[str, str]]:
+    """Remove user:pass@ from a target URL so it never reaches results or reports.
+
+    The credentials become a Basic Authorization header (an explicit Authorization header wins);
+    the header is then sent only to the target (see PlecostHTTPClient._shape).
+    """
+    parts = urlsplit(url)
+    userinfo, at, hostport = parts.netloc.rpartition("@")
+    if not at:
+        return url, headers
+    clean = urlunsplit(parts._replace(netloc=hostport))
+    if userinfo and not any(k.lower() == "authorization" for k in headers):
+        user, _, password = userinfo.partition(":")
+        token = base64.b64encode(f"{unquote(user)}:{unquote(password)}".encode()).decode()
+        headers = {**headers, "Authorization": f"Basic {token}"}
+    return clean, headers
 
 
 @dataclass
@@ -335,7 +355,7 @@ class ScanOptions:
     deep: bool = False  # False = fast mode (top 150 plugins, top 50 themes); True = full wordlist
     output: str | None = None
     db_url: str | None = None  # None = default SQLite at ~/.plecost/db/plecost.db
-    module_options: dict[str, dict[str, str]] = field(default_factory=dict)
+    module_options: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)  # holds secrets (WooCommerce consumer_secret)
     # Brute force options (AC-16)
     brute_force: bool = False
     brute_force_wordlist: str | None = None
@@ -367,4 +387,5 @@ class ScanOptions:
     def __post_init__(self, user: str | None, password: str | None) -> None:
         if user is not None or password is not None:
             raise TypeError("ScanOptions has no 'user'/'password': use credentials=(user, password)")
+        self.url, self.headers = strip_url_userinfo(self.url, self.headers)
         validate_headers(self.headers)

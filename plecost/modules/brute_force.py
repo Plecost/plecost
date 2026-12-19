@@ -34,7 +34,7 @@ Concurrency (AC-15):
 
 Findings (AC-14):
   - Single PC-BRU-001; credentials in evidence["credentials"] as list
-  - Passwords masked: pass[:2] + "***" + pass[-1:]
+  - Passwords masked: only the length is reported ("*** (N chars)")
   - PC-BRU-003: no users / rate-limited
   - PC-BRU-002: 2FA detected (INFO)
 """
@@ -184,10 +184,8 @@ class _RateLimitCircuitBreaker:
 
 
 def _mask_password(pw: str) -> str:
-    """AC-14: mask passwords as pw[:2] + '***' + pw[-1:]"""
-    if len(pw) <= 3:
-        return pw[:1] + "***"
-    return pw[:2] + "***" + pw[-1:]
+    """Report only the length of a found password, never any of its characters."""
+    return f"*** ({len(pw)} chars)"
 
 
 def _build_dynamic_variants(username: str) -> list[str]:
