@@ -29,7 +29,8 @@ _MAX_HTML_SLUGS = 200  # the target controls its HTML
 _MAX_WPORG_CHECKS = 100  # and must not make us hammer api.wordpress.org
 _MAX_WPORG_ERRORS = 10
 # Patterns that only appear in a real WordPress plugin readme.txt
-_README_ALT_NAMES = ("README.txt", "Readme.txt")
+_README_NAMES = ("readme.txt", "README.txt", "Readme.txt")  # Linux is case-sensitive and some plugins ship another case
+_CONTROL_SLUGS = 3  # passively seen plugins whose directory proves the server answers directories honestly
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 
 
@@ -159,23 +160,44 @@ class PluginsModule(ScanModule):
                 found.setdefault(slug, None)
 
         # Active: brute-force wordlist
-        # First probe a nonexistent slug to establish the 404 baseline.
-        # Some servers return non-404 for nonexistent paths (WAF blanket block or WordPress
-        # routing through index.php). In those cases we validate response content instead.
-        baseline_is_404 = True
-        baseline_is_soft_200 = False  # server returns 200 for non-existent paths
         if ctx.opts.passive_only:
             await self._finish(ctx, found, active, tally, rest)
             return
+        plugins_url = f"{ctx.url}/wp-content/plugins"
+
+        # Directory-first: an absent plugin directory answers 404, a present one 200 (index.php) or 403
+        # (no index): one request per absent slug instead of three readme probes. Only trusted when a random
+        # slug directory is 404 AND (when the HTML already showed plugins) one of those directories is not.
+        # Otherwise (soft-404 / catch-all / WAF / a server that 404s every directory) fall back to readme probes.
+        # shortcut: a site that 404s directories and shows no plugin in its HTML is not detected; accept it.
+        dir_mode = False
         try:
-            probe = await http.get(f"{ctx.url}/wp-content/plugins/__plecost_probe__/readme.txt")
-            baseline_is_404 = probe.status_code == 404
-            if not baseline_is_404 and probe.status_code == 200:
-                # Server returns 200 for everything (e.g. WordPress routing to index.php).
-                # A real readme.txt must pass content validation; fake ones won't.
-                baseline_is_soft_200 = True
+            dir_mode = (await http.get(f"{plugins_url}/__plecost_probe__/", follow_redirects=False)).status_code == 404
+            control = [s for s in found if _SLUG_RE.match(s)][:_CONTROL_SLUGS]
+            if dir_mode and control:
+                dir_mode = False
+                for s in control:
+                    if (await http.get(f"{plugins_url}/{s}/", follow_redirects=False)).status_code in (200, 403):
+                        dir_mode = True
+                        break
         except Exception as exc:
-            tally.fail(f"{ctx.url}/wp-content/plugins/__plecost_probe__/readme.txt", exc)
+            dir_mode = False
+            tally.fail(f"{plugins_url}/__plecost_probe__/", exc)
+
+        # Readme baseline (fallback mode): some servers return non-404 for nonexistent paths (WAF blanket
+        # block or WordPress routing through index.php). In those cases we validate response content instead.
+        baseline_is_404 = True
+        baseline_is_soft_200 = False  # server returns 200 for non-existent paths
+        if not dir_mode:
+            try:
+                probe = await http.get(f"{plugins_url}/__plecost_probe__/readme.txt")
+                baseline_is_404 = probe.status_code == 404
+                if not baseline_is_404 and probe.status_code == 200:
+                    # Server returns 200 for everything (e.g. WordPress routing to index.php).
+                    # A real readme.txt must pass content validation; fake ones won't.
+                    baseline_is_soft_200 = True
+            except Exception as exc:
+                tally.fail(f"{plugins_url}/__plecost_probe__/readme.txt", exc)
 
         total = len(self._wordlist)
 
@@ -185,21 +207,27 @@ class PluginsModule(ScanModule):
                 return r.status_code == 200 and bool(_README_VALID_RE.search(r.text[:2000]))
             return r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
 
+        async def probe_readme(slug: str) -> httpx.Response | None:
+            """First readme answer that is a hit, trying each case variant (extra requests only on misses)."""
+            for name in _README_NAMES:
+                r = await http.get(f"{plugins_url}/{slug}/{name}")
+                if is_hit(r):
+                    return r
+            return None
+
         async def check_plugin(slug: str) -> None:
-            url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
+            url = f"{plugins_url}/{slug}/" if dir_mode else f"{plugins_url}/{slug}/readme.txt"
             try:
-                r = await http.get(url)
-                exists = is_hit(r)
-                # Linux is case-sensitive and some plugins ship README.txt: extra requests only on misses.
-                for alt in () if exists else _README_ALT_NAMES:
-                    r = await http.get(f"{ctx.url}/wp-content/plugins/{slug}/{alt}")
-                    if exists := is_hit(r):
-                        break
+                if dir_mode:
+                    d = await http.get(url, follow_redirects=False)
+                    r = await probe_readme(slug) if d.status_code in (200, 403) else None
+                    exists = d.status_code in (200, 403)
+                else:
+                    r = await probe_readme(slug)
+                    exists = r is not None
                 if exists:
                     active.add(slug)
-                    ver = None
-                    if r.status_code == 200:
-                        ver = _readme_version(r.text)
+                    ver = _readme_version(r.text) if r is not None and r.status_code == 200 else None
                     if slug not in found:
                         found[slug] = ver
                     elif ver:
@@ -228,18 +256,14 @@ class PluginsModule(ScanModule):
                       if ver is None and (slug not in wordlist_set or slug in rest)]
         if no_version:
             async def fetch_passive_version(slug: str) -> None:
-                url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
+                url = f"{plugins_url}/{slug}/readme.txt"
                 try:
-                    r = await http.get(url)
-                    if r.status_code == 200:
-                        if baseline_is_soft_200 and not _README_VALID_RE.search(r.text[:2000]):
-                            # Fake 200 — readme.txt not readable, but the plugin was
-                            # found in the HTML so installation is confirmed; keep it
-                            # with version=None rather than discarding it entirely.
-                            return
-                        if ver := _readme_version(r.text):
-                            found[slug] = ver
-                            active.add(slug)
+                    # In a soft-200 environment a fake 200 is not a hit: the plugin was found in the
+                    # HTML so installation is confirmed; keep it with version=None.
+                    r = await probe_readme(slug)
+                    if r is not None and r.status_code == 200 and (ver := _readme_version(r.text)):
+                        found[slug] = ver
+                        active.add(slug)
                 except Exception as exc:
                     tally.fail(url, exc)
 

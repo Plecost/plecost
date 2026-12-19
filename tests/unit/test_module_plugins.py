@@ -173,8 +173,10 @@ async def test_passive_html_plugin_kept_when_readme_unreadable(ctx):
 async def test_uppercase_readme_fallback_counts_extra_requests_only_for_misses(ctx):
     async with respx.mock:
         respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=""))
+        respx.get("https://example.com/wp-content/plugins/yith/").mock(return_value=httpx.Response(200))
         respx.get("https://example.com/wp-content/plugins/yith/README.txt").mock(
             return_value=httpx.Response(200, text="=== Y ===\nStable tag: 2.2.9\n"))
+        respx.get("https://example.com/wp-content/plugins/akismet/").mock(return_value=httpx.Response(403))
         hit = respx.get("https://example.com/wp-content/plugins/akismet/readme.txt").mock(
             return_value=httpx.Response(200, text="Stable tag: 5.3.1\n"))
         alt = respx.get("https://example.com/wp-content/plugins/akismet/README.txt").mock(
@@ -185,3 +187,30 @@ async def test_uppercase_readme_fallback_counts_extra_requests_only_for_misses(c
     got = {p.slug: p.version for p in ctx.plugins}
     assert got == {"yith": "2.2.9", "akismet": "5.3.1"}
     assert hit.call_count == 1 and alt.call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_absent_slug_costs_one_request_and_existing_dir_without_readme_is_kept(ctx):
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=""))
+        respx.get("https://example.com/wp-content/plugins/noreadme/").mock(return_value=httpx.Response(403))
+        respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await PluginsModule(wordlist=["noreadme", "gone-1", "gone-2"]).run(ctx, http)
+        paths = [c.request.url.path for c in respx.calls]
+    assert [(p.slug, p.version) for p in ctx.plugins] == [("noreadme", None)]
+    for gone in ("gone-1", "gone-2"):
+        assert [p for p in paths if f"/{gone}/" in p] == [f"/wp-content/plugins/{gone}/"]
+
+
+@pytest.mark.asyncio
+async def test_passive_plugin_readme_uppercase_fallback(ctx):
+    html = '<script src="/wp-content/plugins/custom-plugin/a.js"></script>'
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=html))
+        respx.get("https://example.com/wp-content/plugins/custom-plugin/Readme.txt").mock(
+            return_value=httpx.Response(200, text="=== C ===\nStable tag: 1.2.3\n"))
+        respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await PluginsModule(wordlist=[]).run(ctx, http)
+    assert {p.slug: p.version for p in ctx.plugins} == {"custom-plugin": "1.2.3"}
