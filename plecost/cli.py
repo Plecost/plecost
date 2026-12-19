@@ -18,7 +18,7 @@ from plecost.database.update import (  # noqa: F401  (re-exported for tests)
 )
 from plecost.catalog import _FINDINGS_REGISTRY, _finding_key
 from plecost.i18n import set_language, t
-from plecost.models import ScanOptions, validate_headers
+from plecost.models import ScanOptions, ScanResult, validate_headers
 
 if TYPE_CHECKING:
     pass
@@ -209,17 +209,23 @@ def scan(
         targets_path = Path(targets)
         if not targets_path.exists():
             console.print(f"[red]Targets file not found: {targets}[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(2)
         raw_lines = targets_path.read_text().splitlines()
         urls = [line.strip() for line in raw_lines if line.strip() and not line.strip().startswith("#")]
         if not urls:
             console.print("[red]Targets file is empty or contains only comments.[/red]")
-            raise typer.Exit(1)
+            raise typer.Exit(2)
     elif url:
         urls = [url]
     else:
         console.print("[red]Error: provide a URL argument or --targets file.[/red]")
-        raise typer.Exit(1)
+        raise typer.Exit(2)
+
+    from plecost.reporters.sarif import MAX_RUNS
+
+    if fmt is OutputFormat.sarif and len(urls) > MAX_RUNS:
+        typer.echo(f"--format sarif supports at most {MAX_RUNS} targets per file (GitHub limit); split the targets list.", err=True)
+        raise typer.Exit(2)
 
     headers = _build_headers(header, cookie, http_auth, vhost)
 
@@ -233,10 +239,13 @@ def scan(
     from plecost.reporters.terminal import TerminalReporter, VerboseDisplay
     from plecost.scanner import Scanner
 
-    has_critical = False
+    # Without -o the document owns stdout: everything else goes to stderr.
+    doc_on_stdout = fmt is not OutputFormat.terminal and not output
+    out = Console(stderr=True) if doc_on_stdout else console
+    results = []
     for i, target_url in enumerate(urls):
         if i > 0:
-            console.print("\n" + "=" * 80 + "\n")
+            out.print("\n" + "=" * 80 + "\n")
 
         opts = ScanOptions(
             url=target_url,
@@ -273,12 +282,13 @@ def scan(
             typer.echo(
                 "[!] Deep mode: mu-plugins PHP probe active. "
                 "This sends POST requests to PHP files on the target server. "
-                "Only use with explicit authorization."
+                "Only use with explicit authorization.",
+                err=doc_on_stdout,
             )
 
         display = None
         if verbose:
-            display = VerboseDisplay(console, module_names=_ALL_MODULE_NAMES)
+            display = VerboseDisplay(out, module_names=_ALL_MODULE_NAMES)
             display.start()
 
         try:
@@ -290,28 +300,66 @@ def scan(
                 on_module_progress=display.on_module_progress if display else None,
             ).run())
         except KeyboardInterrupt:
-            raise typer.Exit(0)
+            raise typer.Exit(130)
         finally:
             if display:
                 display.stop()
+        results.append(result)
 
-        TerminalReporter(result, console=console, quiet=quiet).print()
+        if not doc_on_stdout:
+            TerminalReporter(result, console=out, quiet=quiet).print()
 
-        if output and len(urls) == 1:
-            JSONReporter(result).save(output)
-            console.print(f"\n[green]Report saved to {output}[/green]")
-        elif output and len(urls) > 1:
-            # Save each result with a suffix
-            out_path = Path(output)
-            target_output = str(out_path.with_stem(f"{out_path.stem}_{i + 1}"))
+        if fmt is OutputFormat.terminal and output:
+            target_output = output
+            if len(urls) > 1:
+                # Save each result with a suffix
+                out_path = Path(output)
+                target_output = str(out_path.with_stem(f"{out_path.stem}_{i + 1}"))
             JSONReporter(result).save(target_output)
-            console.print(f"\n[green]Report saved to {target_output}[/green]")
+            out.print(f"\n[green]Report saved to {target_output}[/green]")
 
-        if any(f.severity.value in ("CRITICAL", "HIGH") for f in result.findings):
-            has_critical = True
+    if fmt is not OutputFormat.terminal:
+        document = _render_document(fmt, results)
+        if output:
+            Path(output).write_text(document)
+            out.print(f"\n[green]Report saved to {output}[/green]")
+        else:
+            sys.stdout.write(document)
+            sys.stdout.flush()
 
-    if has_critical:
-        raise typer.Exit(code=1)
+    raise typer.Exit(_exit_code(results, fail_on))
+
+
+_SEVERITY_ORDER = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
+
+
+def _exit_code(results: list[ScanResult], fail_on: FailOn) -> int:
+    """0 clean, 1 finding at or above --fail-on (wins), 3 target not fully scanned."""
+    from plecost.reporters.sarif import is_partial
+
+    if fail_on is not FailOn.none:
+        threshold = _SEVERITY_ORDER.index(fail_on.value.upper())
+        if any(_SEVERITY_ORDER.index(f.severity.value) >= threshold for r in results for f in r.findings):
+            return 1
+    return 3 if any(is_partial(r) for r in results) else 0
+
+
+def _render_document(fmt: OutputFormat, results: list[ScanResult]) -> str:
+    import json
+
+    from plecost.reporters.csv_reporter import to_csv
+    from plecost.reporters.json_reporter import to_json_multi, to_jsonl
+    from plecost.reporters.sarif import to_sarif
+
+    if fmt is OutputFormat.json:
+        return to_json_multi(results) + "\n"
+    if fmt is OutputFormat.jsonl:
+        return to_jsonl(results)
+    if fmt is OutputFormat.csv:
+        return to_csv(results)
+    from importlib.metadata import version
+
+    return json.dumps(to_sarif(results, version("plecost")), indent=2) + "\n"
 
 
 def _enable_update_logging() -> None:

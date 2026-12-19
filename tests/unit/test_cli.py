@@ -224,3 +224,87 @@ def test_scan_targets_file(tmp_path):
 
     assert result.exit_code == 0
     assert call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# output formats, stderr routing and exit codes (PC-A)
+# ---------------------------------------------------------------------------
+
+def _result_with(url, sev=None, **kw):
+    from plecost.models import Finding, Severity
+    r = _make_scan_result(url)
+    for k, v in kw.items():
+        setattr(r, k, v)
+    if sev:
+        r.findings = [Finding(
+            id="PC-X-001", remediation_id="REM-X-001", title="T", severity=Severity(sev), description="d",
+            evidence={}, remediation="r", references=[], cvss_score=None, module="m",
+        )]
+    return r
+
+
+def _scan(args, sev=None, **kw):
+    async def fake_run(self):  # noqa: ANN001
+        return _result_with(self._opts.url, sev, **kw)
+
+    with patch("plecost.scanner.Scanner.run", fake_run):
+        return runner.invoke(app, ["scan", *args])
+
+
+def test_exit_codes():
+    assert _scan(["https://a.com"]).exit_code == 0
+    assert _scan(["https://a.com"], sev="HIGH").exit_code == 1
+    assert _scan(["https://a.com"], sev="MEDIUM").exit_code == 0
+    assert _scan(["https://a.com", "--fail-on", "medium"], sev="MEDIUM").exit_code == 1
+    assert _scan(["https://a.com", "--fail-on", "none"], sev="CRITICAL").exit_code == 0
+    assert _scan(["https://a.com"], blocked=True).exit_code == 3
+    assert _scan(["https://a.com"], timed_out=True).exit_code == 3
+    assert _scan(["https://a.com"], sev="HIGH", timed_out=True).exit_code == 1
+
+
+def test_exit_2_on_usage_errors(tmp_path):
+    empty = tmp_path / "t.txt"
+    empty.write_text("# nothing\n")
+    assert runner.invoke(app, ["scan"]).exit_code == 2
+    assert runner.invoke(app, ["scan", "-T", str(tmp_path / "missing.txt")]).exit_code == 2
+    assert runner.invoke(app, ["scan", "-T", str(empty)]).exit_code == 2
+
+
+def test_ctrl_c_exits_130():
+    def boom(coro):
+        coro.close()
+        raise KeyboardInterrupt
+
+    with patch("plecost.cli.asyncio.run", boom):
+        assert runner.invoke(app, ["scan", "https://a.com"]).exit_code == 130
+
+
+def test_format_json_stdout_only_document():
+    r = _scan(["https://a.com", "--format", "json", "--deep"])
+    assert r.exit_code == 0
+    assert json.loads(r.stdout)["url"] == "https://a.com"
+    assert "Deep mode" in r.stderr
+
+
+def test_format_jsonl_multi_and_csv(tmp_path):
+    f = tmp_path / "t.txt"
+    f.write_text("https://a.com\nhttps://b.com\n")
+    r = _scan(["-T", str(f), "--format", "jsonl"])
+    assert [json.loads(x)["url"] for x in r.stdout.splitlines()] == ["https://a.com", "https://b.com"]
+    r = _scan(["-T", str(f), "--format", "csv"], sev="LOW")
+    assert r.stdout.splitlines()[0].startswith("target,scan_id")
+    assert r.stdout.count("https://b.com") == 1
+
+
+def test_format_with_output_file_keeps_terminal_on_stdout(tmp_path):
+    out = tmp_path / "r.sarif"
+    r = _scan(["https://a.com", "--format", "sarif", "-o", str(out)])
+    assert json.loads(out.read_text())["version"] == "2.1.0"
+    assert "Report saved" in r.stdout
+
+
+def test_sarif_more_than_20_targets_exit_2(tmp_path):
+    f = tmp_path / "t.txt"
+    f.write_text("\n".join(f"https://h{i}.com" for i in range(21)))
+    r = _scan(["-T", str(f), "--format", "sarif"])
+    assert r.exit_code == 2 and r.stdout.strip() == ""
