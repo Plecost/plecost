@@ -178,6 +178,8 @@ class Plugin:
     outdated: bool = False
     abandoned: bool = False
     vulns: list[PluginVuln] = field(default_factory=list)
+    # WordPress.org listing: "listed", "not_listed" (premium/custom/fake) or "closed"; None = not checked.
+    wporg_status: str | None = None
 
     @property
     def vuln_count(self) -> int:

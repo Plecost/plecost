@@ -6,7 +6,7 @@ import pytest
 import respx
 
 from plecost.models import ScanOptions
-from plecost.modules.plugins import _wporg_closed
+from plecost.modules.plugins import _wporg_status
 from plecost.scanner import Scanner
 from tests.integration.test_outdated_kev import _seed
 
@@ -51,15 +51,45 @@ async def test_closed_plugin_medium_when_not_security():
     assert next(f for f in result.findings if f.id == "PC-PLG-003").severity.value == "MEDIUM"
 
 
-async def test_open_or_unknown_plugin_no_finding():
-    for resp in (httpx.Response(200, json={"name": "Adminer", "slug": "adminer"}),
-                 httpx.Response(404, json={"error": "Plugin not found."})):
-        with respx.mock(assert_all_called=False) as m:
-            m.get(API).mock(return_value=resp)
-            _mock_target(m)
-            result = await _scan()
-        assert not [f for f in result.findings if f.id == "PC-PLG-003"]
-        assert not result.errors
+@pytest.mark.parametrize(("resp", "status"), [
+    (httpx.Response(200, json={"name": "Adminer", "slug": "adminer"}), "listed"),
+    (httpx.Response(404, json={"error": "Plugin not found."}), "not_listed"),
+])
+async def test_open_or_unknown_plugin_no_finding(resp, status):
+    with respx.mock(assert_all_called=False) as m:
+        m.get(API).mock(return_value=resp)
+        _mock_target(m)
+        result = await _scan()
+    assert not [f for f in result.findings if f.id == "PC-PLG-003"]
+    assert not result.errors
+    assert next(p for p in result.plugins if p.slug == "adminer").wporg_status == status
+
+
+async def test_wporg_failure_leaves_status_none():
+    with respx.mock(assert_all_called=False) as m:
+        m.get(API).mock(return_value=httpx.Response(500))
+        _mock_target(m)
+        result = await _scan()
+    assert next(p for p in result.plugins if p.slug == "adminer").wporg_status is None
+    assert any(e.target == "wordpress.org:adminer" for e in result.errors)
+
+
+async def test_closed_plugin_status_and_json_output():
+    with respx.mock(assert_all_called=False) as m:
+        m.get(API).mock(return_value=httpx.Response(200, json=CLOSED))
+        _mock_target(m)
+        result = await _scan()
+    assert next(p for p in result.plugins if p.slug == "adminer").wporg_status == "closed"
+    assert result.to_dict()["plugins"][0]["wporg_status"] == "closed"
+
+
+async def test_wporg_check_disabled_leaves_status_none():
+    with respx.mock(assert_all_called=False) as m:
+        api = m.get(API).mock(return_value=httpx.Response(200, json=CLOSED))
+        _mock_target(m)
+        result = await _scan(module_options={"plugins": {"wporg_check": "false"}})
+    assert api.call_count == 0
+    assert next(p for p in result.plugins if p.slug == "adminer").wporg_status is None
 
 
 @pytest.mark.parametrize("resp", [
@@ -91,7 +121,7 @@ async def test_oversized_response_rejected():
         with respx.mock() as m:
             m.get(API).mock(return_value=big)
             with pytest.raises(ValueError):
-                await _wporg_closed(client, "adminer")
+                await _wporg_status(client, "adminer")
 
 
 async def test_abandoned_theme_finding(tmp_path):

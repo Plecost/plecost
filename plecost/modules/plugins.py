@@ -27,8 +27,8 @@ _WPORG_API = "https://api.wordpress.org/plugins/info/1.2/"
 _MAX_WPORG_BYTES = 1_048_576
 
 
-async def _wporg_closed(client: httpx.AsyncClient, slug: str) -> dict[str, object] | None:
-    """Return the closure object if WordPress.org closed the plugin, else None.
+async def _wporg_status(client: httpx.AsyncClient, slug: str) -> tuple[str, dict[str, object]]:
+    """Return (status, closure info): status is "listed", "not_listed" or "closed".
 
     Real shapes (api.wordpress.org, 2026-12): closed plugin ->
     {"error":"closed","name":..,"slug":..,"description":..,"closed":true,
@@ -38,7 +38,7 @@ async def _wporg_closed(client: httpx.AsyncClient, slug: str) -> dict[str, objec
     params = {"action": "plugin_information", "request[slug]": slug}
     async with client.stream("GET", _WPORG_API, params=params) as r:
         if r.status_code == 404:
-            return None
+            return "not_listed", {}
         r.raise_for_status()
         body = b""
         async for chunk in r.aiter_bytes():
@@ -46,7 +46,9 @@ async def _wporg_closed(client: httpx.AsyncClient, slug: str) -> dict[str, objec
             if len(body) > _MAX_WPORG_BYTES:
                 raise ValueError("WordPress.org response too large")
     data = json.loads(body)
-    return data if isinstance(data, dict) and data.get("error") == "closed" else None
+    if isinstance(data, dict) and data.get("error") == "closed":
+        return "closed", data
+    return "listed", {}
 
 
 class PluginsModule(ScanModule):
@@ -170,14 +172,16 @@ class PluginsModule(ScanModule):
         self, ctx: ScanContext, found: dict[str, str | None], active: set[str], tally: Tally,
     ) -> None:
         tally.done()
-        closed = await self._check_closed(ctx, list(found))
+        statuses = await self._check_wporg(ctx, list(found))
+        closed = {s: info for s, (st, info) in statuses.items() if st == "closed"}
         meta = await load_meta(ctx, self._store, "plugins", list(found))
         for slug, version in found.items():
             latest, updated = meta.get(slug, ("", ""))
             ctx.add_plugin(Plugin(
                 slug=slug, version=version, latest_version=latest or None,
                 url=f"{ctx.url}/wp-content/plugins/{slug}/",
-                outdated=is_outdated(version, latest), abandoned=is_abandoned(updated)
+                outdated=is_outdated(version, latest), abandoned=is_abandoned(updated),
+                wporg_status=statuses[slug][0] if slug in statuses else None,
             ))
             method = "active" if slug in active else "passive"
             if is_outdated(version, latest):
@@ -220,24 +224,25 @@ class PluginsModule(ScanModule):
                 component=slug, component_type="plugin", installed_version=version,
             ))
 
-    async def _check_closed(self, ctx: ScanContext, slugs: list[str]) -> dict[str, dict[str, object]]:
+    async def _check_wporg(
+        self, ctx: ScanContext, slugs: list[str],
+    ) -> dict[str, tuple[str, dict[str, object]]]:
         opts = ctx.opts
         if str(opts.module_options.get("plugins", {}).get("wporg_check", "true")).lower() == "false":
             return {}
         slugs = [s for s in slugs if _SLUG_RE.match(s)]  # slugs come from the target's HTML
         if not slugs:
             return {}
-        closed: dict[str, dict[str, object]] = {}
+        statuses: dict[str, tuple[str, dict[str, object]]] = {}
         async with httpx.AsyncClient(timeout=opts.timeout, proxy=opts.proxy,
                                      headers={"User-Agent": opts.user_agent}) as client:
             async def check(slug: str) -> None:
                 try:
-                    if info := await _wporg_closed(client, slug):
-                        closed[slug] = info
+                    statuses[slug] = await _wporg_status(client, slug)
                 except Exception as exc:
                     kind = "timeout" if isinstance(exc, httpx.TimeoutException) else (
                         "network" if isinstance(exc, httpx.TransportError) else "exception")
                     ctx.add_error(self.name, f"wordpress.org:{slug}", f"{type(exc).__name__}: {exc}", kind)
 
             await run_pool(slugs, opts.concurrency, check)
-        return closed
+        return statuses
