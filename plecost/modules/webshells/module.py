@@ -9,6 +9,7 @@ from plecost.modules.webshells.base import BaseDetector
 from plecost.modules.webshells.detectors.checksums import ChecksumsDetector
 from plecost.modules.webshells.detectors.fake_plugins import FakePluginRestDetector
 from plecost.modules.webshells.detectors.known_paths import KnownPathsDetector
+from plecost.modules.webshells.detectors.malware_artifacts import MalwareArtifactsDetector
 from plecost.modules.webshells.detectors.mu_plugins import MuPluginsDetector
 from plecost.modules.webshells.detectors.response_fp import ResponseFingerprintDetector
 from plecost.modules.webshells.detectors.uploads_php import UploadsPhpDetector
@@ -20,6 +21,7 @@ class WebshellsModule(ScanModule):
 
     Black-box detectors (no credentials required):
       - known_paths: probes ~100-300 known webshell filenames in WP directories
+      - malware_artifacts: GET existence of files dropped by documented malware campaigns (PC-MAL-001)
       - uploads_php: detects PHP execution in wp-content/uploads
       - mu_plugins: detects PHP files in wp-content/mu-plugins
       - response_fp: fingerprints response bodies against known webshell families
@@ -34,10 +36,11 @@ class WebshellsModule(ScanModule):
     """
 
     name = "webshells"
-    depends_on = ["fingerprint", "plugins"]
+    depends_on = ["fingerprint", "plugins", "themes"]
 
     _all_detectors: list[BaseDetector] = [
         KnownPathsDetector(),
+        MalwareArtifactsDetector(),
         UploadsPhpDetector(),
         MuPluginsDetector(),
         ResponseFingerprintDetector(),

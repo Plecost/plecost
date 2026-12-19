@@ -43,6 +43,7 @@ from plecost.modules.webshells import WebshellsModule
 from plecost.modules.woocommerce import WooCommerceModule
 from plecost.modules.wp_ecommerce import WPECommerceModule
 from plecost.modules.wp_hardening import WPHardeningModule
+from plecost.modules.supply_chain import SupplyChainModule
 from plecost.modules.xmlrpc import XMLRPCModule
 
 
@@ -210,6 +211,7 @@ class Scanner:
             TimThumbModule(),
             EmergencyScriptsModule(),
             WPHardeningModule(store),
+            SupplyChainModule(),
             BruteModule(),
         ]
         if store is not None:

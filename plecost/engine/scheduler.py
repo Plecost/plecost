@@ -12,7 +12,7 @@ from plecost.modules.base import ScanModule
 # Everything else sends probes to extra paths and is skipped when passive_only=True.
 PASSIVE_MODULES = frozenset({
     "fingerprint", "waf", "plugins", "themes", "http_headers", "ssl_tls",
-    "content_analysis", "wp_hardening", "cves",
+    "content_analysis", "wp_hardening", "cves", "supply_chain",
 })
 
 

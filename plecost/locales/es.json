@@ -741,6 +741,21 @@
       "title": "El tema parece abandonado",
       "description": "El tema no ha recibido ninguna actualización en más de dos años y puede tener vulnerabilidades sin parchear.",
       "remediation": "Sustituir el tema por una alternativa mantenida."
+    },
+    "pc_sup_001": {
+      "title": "Versión de plugin con puerta trasera conocida (compromiso de cadena de suministro)",
+      "description": "La versión instalada del plugin coincide con una versión distribuida con una puerta trasera durante un compromiso de cadena de suministro documentado. El sitio debe tratarse como comprometido.",
+      "remediation": "Actualizar a una versión limpia o eliminar el plugin. Después revisar el sitio en busca de persistencia: administradores falsos, mu-plugins, wp-config.php y ficheros del tema modificados. Rotar todas las credenciales y claves."
+    },
+    "pc_mal_001": {
+      "title": "Artefacto de malware conocido presente",
+      "description": "Un fichero o ruta usado por una campaña de malware de WordPress documentada es accesible en el sitio. Su presencia indica con fuerza un compromiso.",
+      "remediation": "No basta con borrar el fichero: averiguar cómo llegó, eliminar toda la persistencia asociada (administradores ocultos, mu-plugins, ficheros del núcleo modificados) y rotar todas las credenciales."
+    },
+    "pc_rest_004": {
+      "title": "Espacio de nombres de la API REST usado por puertas traseras conocidas",
+      "description": "El índice de la API REST lista un espacio de nombres que el núcleo de WordPress nunca registra y que usan puertas traseras conocidas para ejecutar comandos. El sitio está muy probablemente comprometido.",
+      "remediation": "Localizar y eliminar el plugin o mu-plugin que registra el espacio de nombres, revisar usuarios y ficheros y rotar todas las credenciales."
     }
   }
 }

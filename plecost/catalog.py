@@ -707,6 +707,30 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "references": [],
         "remediation_id": "REM-THM-003",
     },
+    "PC-SUP-001": {
+        "title": "Plugin version known to be backdoored (supply-chain compromise)",
+        "severity": "CRITICAL",
+        "description": "The installed plugin version matches a release that was distributed with a backdoor during a documented supply-chain compromise. The site must be treated as compromised.",
+        "remediation": "Update to a clean release, or remove the plugin. Then audit the site for persistence: rogue admin users, mu-plugins, modified wp-config.php and theme files. Rotate all credentials and keys.",
+        "references": ["https://www.patchstack.com/articles/critical-supply-chain-compromise-in-smart-slider-3-pro-full-malware-analysis/"],
+        "remediation_id": "REM-SUP-001",
+    },
+    "PC-MAL-001": {
+        "title": "Known malware artifact present",
+        "severity": "HIGH",
+        "description": "A file or path used by a documented WordPress malware campaign is accessible on the site. Its presence strongly indicates a compromise.",
+        "remediation": "Do not just delete the file: identify how it got there, remove all related persistence (hidden admins, mu-plugins, modified core files), and rotate all credentials.",
+        "references": ["https://www.monarx.com/press-news/advanced-wordpress-backdoor-campaign", "https://blog.sucuri.net/2025/07/unauthorized-admin-user-created-via-disguised-wordpress-plugin.html"],
+        "remediation_id": "REM-MAL-001",
+    },
+    "PC-REST-004": {
+        "title": "REST API namespace used by known WordPress backdoors",
+        "severity": "HIGH",
+        "description": "The REST API index lists a namespace that WordPress core never registers and that known backdoors use for remote command execution. The site is very likely compromised.",
+        "remediation": "Find and remove the plugin or mu-plugin registering the namespace, audit users and files, and rotate all credentials.",
+        "references": ["https://www.monarx.com/press-news/advanced-wordpress-backdoor-campaign", "https://wiz.io/blog/wp2shell-cve-2026-63030-cve-2026-60137"],
+        "remediation_id": "REM-REST-004",
+    },
 }
 
 # Dynamic IDs: one per CVE, built by modules/cves.py as PC-CVE-<cve_id> / REM-CVE-<cve_id>

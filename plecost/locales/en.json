@@ -742,6 +742,21 @@
       "title": "Theme appears abandoned",
       "description": "The theme has not received an update in more than two years and may contain unpatched vulnerabilities.",
       "remediation": "Replace the theme with a maintained alternative."
+    },
+    "pc_sup_001": {
+      "title": "Plugin version known to be backdoored (supply-chain compromise)",
+      "description": "The installed plugin version matches a release that was distributed with a backdoor during a documented supply-chain compromise. The site must be treated as compromised.",
+      "remediation": "Update to a clean release, or remove the plugin. Then audit the site for persistence: rogue admin users, mu-plugins, modified wp-config.php and theme files. Rotate all credentials and keys."
+    },
+    "pc_mal_001": {
+      "title": "Known malware artifact present",
+      "description": "A file or path used by a documented WordPress malware campaign is accessible on the site. Its presence strongly indicates a compromise.",
+      "remediation": "Do not just delete the file: identify how it got there, remove all related persistence (hidden admins, mu-plugins, modified core files), and rotate all credentials."
+    },
+    "pc_rest_004": {
+      "title": "REST API namespace used by known WordPress backdoors",
+      "description": "The REST API index lists a namespace that WordPress core never registers and that known backdoors use for remote command execution. The site is very likely compromised.",
+      "remediation": "Find and remove the plugin or mu-plugin registering the namespace, audit users and files, and rotate all credentials."
     }
   }
 }

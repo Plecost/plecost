@@ -71,7 +71,7 @@ def _release_db_lock(lock_file: IO[Any], lock_path: Path) -> None:
 _ALL_MODULE_NAMES = [
     "fingerprint", "waf", "plugins", "themes", "users", "xmlrpc",
     "rest_api", "misconfigs", "directory_listing", "http_headers",
-    "ssl_tls", "debug_exposure", "content_analysis", "auth", "cves",
+    "ssl_tls", "debug_exposure", "content_analysis", "auth", "cves", "supply_chain",
     "woocommerce",
     "wp_ecommerce",
     "magecart",

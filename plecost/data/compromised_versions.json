@@ -1,0 +1,29 @@
+{
+  "_comment": "Plugin releases distributed with a backdoor in a documented supply-chain compromise. Only entries confirmed by a primary or vendor source. 'versions' are exact; 'ranges' are inclusive [min, max].",
+  "entries": [
+    {
+      "slug": "nextend-smart-slider3-pro",
+      "versions": ["3.5.1.35"],
+      "ranges": [],
+      "incident": "Smart Slider 3 Pro 3.5.1.35 update backdoored (supply chain), live about 6 hours; fixed in 3.5.1.36",
+      "date": "2026-04-07",
+      "source": "https://patchstack.com/articles/critical-supply-chain-compromise-in-smart-slider-3-pro-full-malware-analysis/"
+    },
+    {
+      "slug": "gravityforms",
+      "versions": ["2.9.11.1", "2.9.12"],
+      "ranges": [],
+      "incident": "Gravity Forms manual-download ZIPs backdoored (typosquat C2 gravityapi.org)",
+      "date": "2025-07-10",
+      "source": "https://www.rfxn.com/research/wordpress-supply-chain-attacks"
+    },
+    {
+      "slug": "buddyboss-platform",
+      "versions": ["2.20.3"],
+      "ranges": [],
+      "incident": "BuddyBoss Platform 2.20.3 trojanised (credential harvest and reverse shell)",
+      "date": "2026-03-17",
+      "source": "https://www.rfxn.com/research/wordpress-supply-chain-attacks"
+    }
+  ]
+}

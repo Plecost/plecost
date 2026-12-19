@@ -80,6 +80,7 @@ _CATEGORY_EXACT: dict[str, str] = {
     "PC-CNT-001": "card_skimmer",
     "PC-CNT-002": "suspicious_content",
     "PC-CNT-003": "suspicious_content",
+    "PC-REST-004": "webshell",
 }
 
 _CATEGORY_PREFIXES: list[tuple[str, str]] = [
@@ -94,6 +95,8 @@ _CATEGORY_PREFIXES: list[tuple[str, str]] = [
     ("PC-WPEC-",   "wp_ecommerce"),
     ("PC-MGC-",    "card_skimmer"),
     ("PC-WSH-",    "webshell"),
+    ("PC-MAL-",    "malware_artifact"),
+    ("PC-SUP-",    "supply_chain"),
     ("PC-CVE-",    "cve"),
     ("PC-PRE-",    "infrastructure"),
     ("PC-TTH-",    "timthumb"),
