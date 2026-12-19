@@ -46,7 +46,8 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 - Full registry of 120 IDs in `plecost/cli.py` → `plecost explain <ID>`
 
 ## Public API
-- `from plecost import Scanner, ScanOptions, ScanResult` — only these three are exported (`__all__`)
+- `plecost.__all__` has 9 names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog` (contract-tested)
+- `ScanOptions` field order is API: the 4.8.0 order is a prefix of `dataclasses.fields`; new fields go at the end with defaults, InitVars last
 - Library usage example:
 ```python
 from plecost import Scanner, ScanOptions
@@ -125,6 +126,12 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - `PLECOST_TIMEOUT` — request timeout for `scan`
 - `PLECOST_OUTPUT` — output file path for `scan`
 - `GITHUB_TOKEN` — GitHub token for `update-db` downloads (avoids rate limiting)
+
+## SSRF guard and signed index (4.9.0)
+- `allow_private_networks=False` installs a guarded httpcore backend (connect-time IP check); env proxies are ignored in that mode (see the `allow_private_networks` docstring); a blocked destination yields a `pre-flight` error of kind `blocked`
+- `update-db` verifies `index.json.sig` (Ed25519, `TRUSTED_INDEX_KEYS` in `database/downloader.py`) and fails closed; escape hatch `PLECOST_DB_ALLOW_UNSIGNED=1` / `--allow-unsigned`
+- New retry code uses `tenacity`; `cryptography`, `tenacity`, `httpx<0.29`, `httpcore<2` are pinned runtime deps
+- `make typecheck` strict scope also covers plugins, themes, supply_chain, rest_api, malware_artifacts, catalog
 
 ## Pre-flight Check
 - `Scanner._check_access()` probes the root URL before running any module — if it returns 403, `ScanResult.blocked=True` and the scheduler is skipped entirely

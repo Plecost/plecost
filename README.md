@@ -244,6 +244,21 @@ plecost scan https://target.com
 ```
 
 
+## What's New in v4.9.0
+
+Behaviour changes to be aware of:
+
+- **`allow_private_networks=False`** now enforces the check at connect time (DNS-rebinding safe). Environment proxies (`HTTP(S)_PROXY`) are not honoured in this mode; see the `allow_private_networks` docstring and use `ScanOptions.proxy`. With a proxy, egress policy must be enforced by the proxy.
+- **Pre-flight `blocked` error**: when the target resolves to a blocked destination the scan stops and `ScanResult.errors` carries a `pre-flight` entry with kind `blocked` (`ScanResult.blocked` still means HTTP 403 only).
+- **`update-db` is fail-closed on the index signature**: `index.json` must carry a valid Ed25519 signature (`index.json.sig`) or the update aborts. Escape hatch: `PLECOST_DB_ALLOW_UNSIGNED=1` or `plecost update-db --allow-unsigned`. `cryptography` is now a runtime dependency.
+- **`PC-SUP-001`** (backdoored plugin versions) can be HIGH when only some copies of a release were compromised (`evidence["condition"]` explains), CRITICAL otherwise.
+- New findings: `PC-SUP-001`, `PC-MAL-001` (malware artifact paths), `PC-REST-004` (backdoor REST namespaces).
+- `Plugin.wporg_status` exposes the WordPress.org listing status (e.g. closed plugins).
+- `from plecost import ...` exports 9 names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog`.
+- `ScanOptions` keeps the 4.8.0 positional field order; new fields are appended with defaults.
+
+---
+
 ## What's New in v4.8.0
 
 ### CVE evidence now includes installed version

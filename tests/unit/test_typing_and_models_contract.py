@@ -42,3 +42,30 @@ def test_finding_cvss_alias_is_synced_both_ways() -> None:
 def test_finding_cvss_conflict_rejected() -> None:
     with pytest.raises(ValueError, match="conflicts"):
         _finding(cvss_score=1.0, cvss=2.0)
+
+
+_SCAN_OPTIONS_4_8_0 = [
+    "url", "concurrency", "timeout", "proxy", "modules", "skip_modules", "credentials", "stealth",
+    "aggressive", "user_agent", "random_user_agent", "verify_ssl", "force", "deep", "output",
+    "db_url", "module_options", "brute_force", "brute_force_wordlist", "brute_force_combine",
+    "brute_force_use_defaults",
+]
+
+
+def test_scan_options_4_8_0_order_is_a_prefix() -> None:
+    names = [f.name for f in dataclasses.fields(ScanOptions)]
+    assert names[: len(_SCAN_OPTIONS_4_8_0)] == _SCAN_OPTIONS_4_8_0
+    assert "user" not in names and "password" not in names  # InitVars stay out of fields()
+
+
+def test_every_new_scan_option_has_a_default() -> None:
+    for f in dataclasses.fields(ScanOptions)[1:]:
+        assert f.default is not dataclasses.MISSING or f.default_factory is not dataclasses.MISSING, f.name
+
+
+def test_scan_options_init_order_puts_initvars_last() -> None:
+    import inspect
+
+    params = list(inspect.signature(ScanOptions).parameters)
+    assert params[-2:] == ["user", "password"]
+    assert params.index("allow_private_networks") > params.index("max_evidence_chars")

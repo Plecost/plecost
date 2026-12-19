@@ -311,7 +311,6 @@ class ScanOptions:
     user_agent: str = "Plecost/4.0"
     random_user_agent: bool = False
     verify_ssl: bool = True
-    allow_private_networks: bool = True  # False (SaaS): refuse private/loopback/link-local targets on every hop
     force: bool = False
     deep: bool = False  # False = fast mode (top 150 plugins, top 50 themes); True = full wordlist
     output: str | None = None
@@ -333,6 +332,7 @@ class ScanOptions:
     plugin_wordlist_size: int | None = None  # None = 150 in fast mode, all in deep mode
     theme_wordlist_size: int | None = None  # None = 50 in fast mode, all in deep mode
     max_evidence_chars: int | None = 4000  # cap on evidence strings stored in findings
+    allow_private_networks: bool = True  # False (SaaS): refuse private/loopback/link-local targets on every hop
     # Never valid: only present so a mistaken ScanOptions(user=..., password=...) gets a useful hint
     user: InitVar[str | None] = None
     password: InitVar[str | None] = None

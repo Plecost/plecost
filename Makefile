@@ -2,7 +2,10 @@
 PYTHON ?= python3
 STRICT_SCOPE = plecost/__init__.py plecost/models.py plecost/scanner.py plecost/exceptions.py \
 	plecost/i18n.py plecost/engine plecost/database plecost/modules/base.py \
-	plecost/modules/_wordlist.py plecost/modules/cves.py plecost/reporters/json_reporter.py
+	plecost/modules/_wordlist.py plecost/modules/cves.py plecost/reporters/json_reporter.py \
+	plecost/modules/plugins.py plecost/modules/themes.py plecost/modules/supply_chain.py \
+	plecost/modules/rest_api.py plecost/modules/webshells/detectors/malware_artifacts.py \
+	plecost/catalog.py
 
 .PHONY: typecheck check
 typecheck:
