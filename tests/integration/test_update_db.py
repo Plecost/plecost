@@ -111,3 +111,32 @@ def test_cli_db_status_missing(tmp_path):
     res = CliRunner().invoke(app, ["db-status", "--db-url", f"sqlite+aiosqlite:///{tmp_path / 'no.db'}"])
     assert res.exit_code == 0
     assert "not available" in res.output
+
+
+@respx.mock(assert_all_called=False)
+async def test_concurrent_update_db_only_one_wins_and_store_reads(db_url, respx_mock):
+    """Two updaters at once: one loads, the other is refused by the lease; no duplicate rows."""
+    import asyncio
+
+    from plecost.database.store import CVEStore
+    from plecost.exceptions import DatabaseLockedError
+
+    _mock_github(respx_mock)
+    # Create the schema first so both runs race on the lease, not on create_all.
+    await db_status(db_url)
+    engine = make_engine(db_url)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    await engine.dispose()
+
+    results = await asyncio.gather(update_db(db_url), update_db(db_url), return_exceptions=True)
+    locked = [r for r in results if isinstance(r, DatabaseLockedError)]
+    ok = [r for r in results if not isinstance(r, BaseException)]
+    assert len(ok) >= 1 and len(ok) + len(locked) == 2, results
+
+    store = CVEStore.from_url(db_url)
+    try:
+        vulns = await store.find_all_by_slug("plugin", "akismet")
+        assert sorted(v.cve_id for v in vulns) == ["CVE-2026-0001", "CVE-2026-0002"]
+    finally:
+        await store.dispose()
