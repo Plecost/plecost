@@ -33,6 +33,23 @@ def test_meta_generator_still_matches():
     (misconfigs._UPGRADE_ACTIVE_RE, "<form"),
     (content_analysis._IFRAME_RE, "<iframe"),
     (content_analysis._SCRIPT_SRC_RE, "<script"),
+    (magecart._SCRIPT_SRC_RE, "<script"),
 ])
 def test_other_html_patterns_are_linear(regex, tag):
     assert _timed(regex.search, tag * (TWO_MB // len(tag))) < 1
+
+
+def test_add_finding_strips_terminal_escapes():
+    from plecost.engine.context import ScanContext
+    from plecost.models import Finding, ScanOptions, Severity
+
+    ctx = ScanContext(ScanOptions(url="https://x.test"))
+    ctx.add_finding(Finding(
+        id="PC-X-001", remediation_id="REM-X-001", title="t\x1b[2J", severity=Severity.LOW,
+        description="d\x1b]0;pwn\x07 ok\nline\ttab", evidence={"files": ["a\x1b[31mb", "c\x7f"], "k\x1b": ("z\x00",)},
+        remediation="", references=[], cvss_score=None, module="m",
+    ))
+    f = ctx.findings[0]
+    assert f.title == "t[2J"
+    assert f.description == "d]0;pwn ok\nline\ttab"
+    assert f.evidence == {"files": ["a[31mb", "c"], "k": ["z"]}

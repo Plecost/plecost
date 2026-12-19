@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,21 @@ if TYPE_CHECKING:
 
 MAX_EVIDENCE_ITEMS = 200
 MAX_TITLE_CHARS = 300
+
+
+# C0 controls and DEL except \t and \n: target-controlled text must not carry terminal escapes (ESC, OSC).
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def _strip_ctrl(value: Any) -> Any:
+    """Recursively remove control characters from every string (and dict key) in a finding field."""
+    if isinstance(value, str):
+        return _CTRL_RE.sub("", value)
+    if isinstance(value, dict):
+        return {_strip_ctrl(k): _strip_ctrl(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_strip_ctrl(v) for v in value]
+    return value
 
 
 def _truncate(value: Any, cap: int) -> Any:
@@ -78,6 +94,9 @@ class ScanContext:
             self._on_progress(module, current, total)
 
     def add_finding(self, finding: Finding) -> None:
+        finding.title = _strip_ctrl(finding.title)
+        finding.description = _strip_ctrl(finding.description)
+        finding.evidence = _strip_ctrl(finding.evidence)
         cap = self.opts.max_evidence_chars
         if cap is not None:
             finding.evidence = _truncate(finding.evidence, cap)
