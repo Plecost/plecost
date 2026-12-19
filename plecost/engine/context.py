@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from plecost.models import (
     Finding,
@@ -16,6 +16,8 @@ from plecost.models import (
     WPECommerceInfo,
 )
 
+if TYPE_CHECKING:
+    from plecost.modules.brute.resume import ResumeState
 
 MAX_EVIDENCE_ITEMS = 200
 MAX_TITLE_CHARS = 300
@@ -61,6 +63,7 @@ class ScanContext:
         self.magecart: MagecartInfo | None = None
         self.xmlrpc_accessible: bool = False
         self.xmlrpc_multicall_available: bool = False
+        self.brute_resume: ResumeState | None = None  # shared by BruteForceModule and BruteModule
         self.plugins: list[Plugin] = []
         self.themes: list[Theme] = []
         self.users: list[User] = []

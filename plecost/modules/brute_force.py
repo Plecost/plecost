@@ -45,10 +45,14 @@ import enum
 import random
 from pathlib import Path
 
+import httpx
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential
+
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Severity
 from plecost.modules.base import ScanModule
+from plecost.modules.brute.resume import open_resume
 
 # ---------------------------------------------------------------------- #
 # Internal password list (~60 common passwords)                          #
@@ -73,6 +77,8 @@ _INTERNAL_PASSWORDS: list[str] = [
     "secret", "secret1", "secret123",
     "hunter2", "correct horse battery staple",
 ]
+
+_VECTOR = "wp-login"  # key in the resume state
 
 # Block strings that indicate rate-limiting in HTTP 200 responses (AC-13)
 _BLOCK_STRINGS: tuple[str, ...] = (
@@ -197,6 +203,56 @@ def _build_dynamic_variants(username: str) -> list[str]:
     ]
 
 
+def make_retrying() -> AsyncRetrying:
+    """Retry only when the request never left: connect errors and connect timeouts (never read timeouts)."""
+    return AsyncRetrying(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=0.5, max=4),
+        retry=retry_if_exception_type((httpx.ConnectError, httpx.ConnectTimeout)),
+        reraise=True,
+    )
+
+
+async def _build_password_list(
+    ctx: ScanContext, usernames: list[str]
+) -> list[str]:
+    """AC-10: shared by BruteForceModule and BruteModule."""
+    limit = 50000 if ctx.opts.deep else 10000
+    use_defaults = ctx.opts.brute_force_use_defaults
+
+    # Internal passwords + dynamic variants (AC-9)
+    # Only build if use_defaults=True (AC-1/AC-2)
+    deduped_internal: list[str] = []
+    if use_defaults:
+        internal: list[str] = list(_INTERNAL_PASSWORDS)
+        for username in usernames:
+            internal.extend(_build_dynamic_variants(username))
+        # Deduplicate preserving order
+        seen: set[str] = set()
+        for p in internal:
+            if p not in seen:
+                seen.add(p)
+                deduped_internal.append(p)
+
+    wordlist_path = ctx.opts.brute_force_wordlist
+    if wordlist_path:
+        try:
+            external = await asyncio.to_thread(_load_wordlist, wordlist_path, limit)
+        except Exception:
+            external = []
+
+        if ctx.opts.brute_force_combine and use_defaults:
+            # AC-4: Combine: external + internal ONLY if use_defaults=True
+            combined = external + [p for p in deduped_internal if p not in set(external)]
+            return combined[:limit]
+        else:
+            # External replaces internal (AC-10)
+            return external[:limit]
+    else:
+        # No external wordlist: return internal list (may be empty if use_defaults=False)
+        return deduped_internal[:limit]
+
+
 class BruteForceModule(ScanModule):
     name = "brute_force"
     depends_on = ["users"]
@@ -217,7 +273,7 @@ class BruteForceModule(ScanModule):
         # ---------------------------------------------------------------- #
         # Collect usernames to attack                                       #
         # ---------------------------------------------------------------- #
-        usernames: list[str] = list({u.username for u in ctx.users})
+        usernames: list[str] = sorted({u.username for u in ctx.users})
         if not usernames:
             ctx.add_finding(Finding(
                 id="PC-BRU-003", remediation_id="REM-BRU-003",
@@ -264,9 +320,16 @@ class BruteForceModule(ScanModule):
         # Brute force loop                                                  #
         # ---------------------------------------------------------------- #
         login_url = f"{ctx.url}/wp-login.php"
+        state = open_resume(ctx, passwords)
+        if state is not None:
+            found_credentials_prior = state.found.get(_VECTOR, [])
+        else:
+            found_credentials_prior = []
         sem = asyncio.Semaphore(1)  # AC-15: Semaphore(1) by default
         cb = _RateLimitCircuitBreaker()  # BRU-RL: per-run circuit breaker
-        found_credentials: list[dict[str, str]] = []
+        found_credentials: list[dict[str, str]] = [
+            {"username": u, "password": m} for u, m in found_credentials_prior
+        ]
         rate_limited = False
         cb_exhausted = False
         consecutive_rl: list[int] = [0]  # count consecutive rate-limit hits
@@ -277,6 +340,7 @@ class BruteForceModule(ScanModule):
         # _RL_SIGNAL: sentinel returned by attempt() to signal "rate-limited hit,
         # trigger circuit breaker logic in the outer loop"
         _RL_SIGNAL = object()
+        _UNKNOWN = object()  # no definite answer (e.g. read timeout): not counted for resume
 
         async def attempt(username: str, pw: str) -> bool | object | None:
             """Returns True on success, _RL_SIGNAL on rate-limit, None on cb-stop, False on fail."""
@@ -299,47 +363,56 @@ class BruteForceModule(ScanModule):
                     if any(kw in exc_str for kw in ("connection", "transport", "reset", "eof")):
                         consecutive_rl[0] += 1
                         return _RL_SIGNAL  # let outer loop decide what to do
-                    return False
+                    return _RL_SIGNAL if isinstance(exc, httpx.ConnectError) else _UNKNOWN
                 finally:
                     checked[0] += 1
                     ctx.report_progress(self.name, checked[0], total)
 
         outer_break = False
-        for username in usernames:
-            if rate_limited or cb_exhausted or outer_break:
-                break
-            for pw in passwords:
-                if rate_limited or cb_exhausted:
+        try:
+            for username in usernames:
+                if rate_limited or cb_exhausted or outer_break:
                     break
-                result = await attempt(username, pw)
-                if result is None:
-                    # cb_exhausted or rate_limited already set — break
-                    break
-                if result is _RL_SIGNAL:
-                    if consecutive_rl[0] >= 3:
-                        # BRU-RL: 3 consecutive rate-limit hits → engage circuit breaker
-                        consecutive_rl[0] = 0
-                        attempts_at_exhaustion[0] = checked[0]
-                        exhausted = await cb.record_rate_limit()
-                        if exhausted:
-                            cb_exhausted = True
-                            outer_break = True
-                            break
-                        # Circuit opened, waited, now HALF_OPEN — continue attempts
-                        # (consecutive_rl already reset to 0 above)
+                gap = False  # counter only moves as a contiguous prefix of definite answers
+                start = state.start_index(_VECTOR, username) if state else 0
+                for idx in range(start, len(passwords)):
+                    pw = passwords[idx]
+                    if rate_limited or cb_exhausted:
+                        break
+                    result = await attempt(username, pw)
+                    if result is None:
+                        # cb_exhausted or rate_limited already set — break
+                        break
+                    if result is _RL_SIGNAL:
+                        gap = True
+                        if consecutive_rl[0] >= 3:
+                            # BRU-RL: 3 consecutive rate-limit hits → engage circuit breaker
+                            consecutive_rl[0] = 0
+                            attempts_at_exhaustion[0] = checked[0]
+                            exhausted = await cb.record_rate_limit()
+                            if exhausted:
+                                cb_exhausted = True
+                                outer_break = True
+                                break
+                        # Circuit opened and waited (or fewer than 3 hits): keep going
                         continue
-                    else:
-                        # Fewer than 3 consecutive — accumulate and continue
-                        # (will stop when it reaches 3 or when a success resets the counter)
-                        continue
-                if result is True:
-                    found_credentials.append({
-                        "username": username,
-                        "password": _mask_password(pw),
-                    })
-                # BRU-RL: jitter delay OUTSIDE sem block (replaces fixed 2.0s)
-                if not rate_limited and not cb_exhausted:
-                    await asyncio.sleep(random.uniform(0.3, 1.5))
+                    if result is _UNKNOWN:
+                        gap = True
+                    elif state is not None and not gap:
+                        state.done(_VECTOR, username, idx + 1)
+                    if result is True:
+                        found_credentials.append({
+                            "username": username,
+                            "password": _mask_password(pw),
+                        })
+                        if state is not None:
+                            state.add_found(_VECTOR, username, _mask_password(pw))
+                    # BRU-RL: jitter delay OUTSIDE sem block (replaces fixed 2.0s)
+                    if not rate_limited and not cb_exhausted:
+                        await asyncio.sleep(random.uniform(0.3, 1.5))
+        finally:
+            if state is not None:
+                state.flush()  # also on cancellation / total_timeout
 
         # ---------------------------------------------------------------- #
         # Emit findings                                                     #
@@ -438,46 +511,10 @@ class BruteForceModule(ScanModule):
             cvss_score=cvss_score, module=self.name
         ))
 
-    # ------------------------------------------------------------------ #
-    # AC-10: Build password list                                          #
-    # ------------------------------------------------------------------ #
     async def _build_password_list(
         self, ctx: ScanContext, usernames: list[str]
     ) -> list[str]:
-        limit = 50000 if ctx.opts.deep else 10000
-        use_defaults = ctx.opts.brute_force_use_defaults
-
-        # Internal passwords + dynamic variants (AC-9)
-        # Only build if use_defaults=True (AC-1/AC-2)
-        deduped_internal: list[str] = []
-        if use_defaults:
-            internal: list[str] = list(_INTERNAL_PASSWORDS)
-            for username in usernames:
-                internal.extend(_build_dynamic_variants(username))
-            # Deduplicate preserving order
-            seen: set[str] = set()
-            for p in internal:
-                if p not in seen:
-                    seen.add(p)
-                    deduped_internal.append(p)
-
-        wordlist_path = ctx.opts.brute_force_wordlist
-        if wordlist_path:
-            try:
-                external = await asyncio.to_thread(_load_wordlist, wordlist_path, limit)
-            except Exception:
-                external = []
-
-            if ctx.opts.brute_force_combine and use_defaults:
-                # AC-4: Combine: external + internal ONLY if use_defaults=True
-                combined = external + [p for p in deduped_internal if p not in set(external)]
-                return combined[:limit]
-            else:
-                # External replaces internal (AC-10)
-                return external[:limit]
-        else:
-            # No external wordlist: return internal list (may be empty if use_defaults=False)
-            return deduped_internal[:limit]
+        return await _build_password_list(ctx, usernames)
 
     # ------------------------------------------------------------------ #
     # AC-11: Try single login attempt                                     #
@@ -496,7 +533,9 @@ class BruteForceModule(ScanModule):
             "redirect_to": "/wp-admin/",
             "testcookie": "1",
         }
-        r = await http.post(login_url, data=data, follow_redirects=False)
+        async for attempt in make_retrying():
+            with attempt:
+                r = await http.post(login_url, data=data, follow_redirects=False)
 
         # Check for rate limiting in HTTP 200 response body (AC-13)
         if r.status_code == 200:

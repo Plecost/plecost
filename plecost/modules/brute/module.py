@@ -17,28 +17,12 @@ Findings:
 """
 from __future__ import annotations
 
-from pathlib import Path
-
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Severity
+from plecost.modules import brute_force as _bf
 from plecost.modules.base import ScanModule
 from plecost.modules.brute.attackers.xmlrpc import XMLRPCAttacker
-
-_WORDLIST_PATH = Path(__file__).parent / "wordlists" / "fast.txt"
-
-
-def _load_fast_wordlist() -> list[str]:
-    """Load the internal fast wordlist."""
-    try:
-        return [
-            line.strip()
-            for line in _WORDLIST_PATH.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-    except Exception:
-        return ["admin", "password", "123456", "wordpress"]
-
 
 class BruteModule(ScanModule):
     name = "brute"
@@ -51,16 +35,13 @@ class BruteModule(ScanModule):
         if not ctx.is_wordpress and not ctx.opts.force:
             return
 
-        usernames: list[str] = list({u.username for u in ctx.users})
+        usernames: list[str] = sorted({u.username for u in ctx.users})
         if not usernames:
             # No users discovered — cannot brute force
             return
 
-        # AC-2 / CONSTRAINT: only load fast.txt if brute_force_use_defaults=True
-        if ctx.opts.brute_force_use_defaults:
-            passwords = _load_fast_wordlist()
-        else:
-            passwords = []
+        # Same list (incl. external wordlist) as BruteForceModule, so both share one resume hash
+        passwords = await _bf._build_password_list(ctx, usernames)
         all_findings: list[Finding] = []
 
         # If no passwords available, skip all attacks
