@@ -5,7 +5,9 @@ from collections.abc import Callable
 from plecost.models import (
     Finding,
     MagecartInfo,
+    ModuleCoverage,
     Plugin,
+    ScanError,
     ScanOptions,
     Theme,
     User,
@@ -39,6 +41,8 @@ class ScanContext:
         self.themes: list[Theme] = []
         self.users: list[User] = []
         self.findings: list[Finding] = []
+        self.errors: list[ScanError] = []
+        self.coverage: dict[str, ModuleCoverage] = {}
         self._on_finding = on_finding
         self._on_progress = on_progress
 
@@ -59,3 +63,19 @@ class ScanContext:
 
     def add_user(self, user: User) -> None:
         self.users.append(user)
+
+    def add_error(self, module: str, target: str, error: str, kind: str = "exception") -> None:
+        """Record a non-fatal error. kind: 'network' | 'timeout' | 'exception'."""
+        self.errors.append(ScanError(module=module, target=target, error=error, kind=kind))
+
+    def mark_coverage(self, module: str, checked: int, failed: int) -> None:
+        """Report how many probes a module attempted (checked) and how many errored (failed).
+
+        The scheduler sets the module status; call this at the end of a wordlist scan.
+        """
+        cov = self.coverage.setdefault(module, ModuleCoverage())
+        cov.checked = checked
+        cov.failed = failed
+
+    def set_status(self, module: str, status: str) -> None:
+        self.coverage.setdefault(module, ModuleCoverage()).status = status

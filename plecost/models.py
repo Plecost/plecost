@@ -211,6 +211,31 @@ class MagecartInfo:
 
 
 @dataclass
+class ScanError:
+    """A non-fatal error recorded during a scan (see ScanContext.add_error)."""
+    module: str
+    target: str
+    error: str
+    kind: str = "exception"  # 'network' | 'timeout' | 'exception'
+
+
+@dataclass
+class ModuleCoverage:
+    """How far a module got. status: 'completed' | 'failed' | 'timed_out' | 'skipped'."""
+    status: str = "completed"
+    checked: int = 0
+    failed: int = 0
+
+
+def _json_default(obj: Any) -> Any:
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    if isinstance(obj, Enum):
+        return obj.value
+    raise TypeError(f"Not serializable: {type(obj)}")
+
+
+@dataclass
 class ScanResult:
     scan_id: str
     url: str
@@ -228,16 +253,20 @@ class ScanResult:
     woocommerce: WooCommerceInfo | None = None
     wp_ecommerce: WPECommerceInfo | None = None
     magecart: MagecartInfo | None = None
+    cve_status: str = "ok"  # 'ok' | 'unavailable' | 'empty'
+    cve_db_date: str | None = None  # last applied patch date, if known
+    cve_error: str | None = None
+    errors: list[ScanError] = field(default_factory=list)
+    coverage: dict[str, ModuleCoverage] = field(default_factory=dict)
+    timed_out: bool = False  # True when total_timeout cut the scan: result is partial
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-serializable dict (enums as values, datetimes as ISO strings)."""
+        return dict(json.loads(json.dumps(asdict(self), default=_json_default)))
 
     def to_json(self, path: str) -> None:
-        def default(obj: Any) -> Any:
-            if isinstance(obj, datetime):
-                return obj.isoformat()
-            if isinstance(obj, Enum):
-                return obj.value
-            raise TypeError(f"Not serializable: {type(obj)}")
         with open(path, "w") as f:
-            json.dump(asdict(self), f, indent=2, default=default)
+            json.dump(self.to_dict(), f, indent=2)
 
 
 @dataclass
@@ -264,3 +293,14 @@ class ScanOptions:
     brute_force_wordlist: str | None = None
     brute_force_combine: bool = False
     brute_force_use_defaults: bool = False  # Use built-in ~70 password list
+
+    # Result completeness (see ScanResult.errors / .coverage / .timed_out)
+    require_cve_db: bool = False  # True: raise DatabaseNotFoundError if the CVE DB is unavailable or empty
+    total_timeout: float | None = None  # seconds for the whole scan; on expiry a partial result is returned
+    module_timeout: float | None = None  # seconds per module; on expiry the module is 'timed_out'
+    # Consumed by modules (next wave); defaults keep the previous behaviour
+    passive_only: bool = False  # only passive modules run; active ones are 'skipped'
+    max_response_bytes: int | None = 2_000_000  # cap on response bodies read by modules
+    plugin_wordlist_size: int | None = None  # None = 150 in fast mode, all in deep mode
+    theme_wordlist_size: int | None = None  # None = 50 in fast mode, all in deep mode
+    max_evidence_chars: int | None = 4000  # cap on evidence strings stored in findings

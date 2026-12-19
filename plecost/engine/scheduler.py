@@ -8,6 +8,14 @@ from plecost.engine.http_client import PlecostHTTPClient
 from plecost.modules.base import ScanModule
 
 
+# Modules that only read the home page / headers (or no network at all).
+# Everything else sends probes to extra paths and is skipped when passive_only=True.
+PASSIVE_MODULES = frozenset({
+    "fingerprint", "waf", "plugins", "themes", "http_headers", "ssl_tls",
+    "content_analysis", "wp_hardening", "cves",
+})
+
+
 class Scheduler:
     def __init__(
         self,
@@ -22,26 +30,45 @@ class Scheduler:
     async def run(self, ctx: ScanContext, http: PlecostHTTPClient | None) -> None:
         skip = set(ctx.opts.skip_modules)
         only = set(ctx.opts.modules) if ctx.opts.modules else None
+        passive = ctx.opts.passive_only
 
-        active = {
-            m.name: m for m in self._modules
-            if m.name not in skip and (only is None or m.name in only)
-        }
+        active: dict[str, ScanModule] = {}
+        for m in self._modules:
+            if m.name in skip or (only is not None and m.name not in only) or (
+                passive and m.name not in PASSIVE_MODULES
+            ):
+                ctx.set_status(m.name, "skipped")
+            else:
+                active[m.name] = m
 
-        completed: set[str] = set()
         events: dict[str, asyncio.Event] = {name: asyncio.Event() for name in active}
+        timeout = ctx.opts.module_timeout
 
         async def run_module(m: ScanModule) -> None:
-            # Wait for all dependencies
-            for dep in m.depends_on:
-                if dep in events:
-                    await events[dep].wait()
-            if self._on_module_start:
-                self._on_module_start(m.name)
-            await m.run(ctx, http)  # type: ignore[arg-type]
-            if self._on_module_done:
-                self._on_module_done(m.name)
-            completed.add(m.name)
-            events[m.name].set()
+            started = False
+            try:
+                for dep in m.depends_on:
+                    if dep in events:
+                        await events[dep].wait()
+                started = True
+                if self._on_module_start:
+                    self._on_module_start(m.name)
+                try:
+                    await asyncio.wait_for(m.run(ctx, http), timeout)  # type: ignore[arg-type]
+                    ctx.set_status(m.name, "completed")
+                except TimeoutError:
+                    ctx.set_status(m.name, "timed_out")
+                    ctx.add_error(m.name, ctx.url, f"module exceeded {timeout}s", "timeout")
+                except Exception as e:
+                    ctx.set_status(m.name, "failed")
+                    ctx.add_error(m.name, ctx.url, f"{type(e).__name__}: {e}", "exception")
+                if self._on_module_done:
+                    self._on_module_done(m.name)
+            except asyncio.CancelledError:
+                # total_timeout cancelled the scan: running modules are cut, waiting ones never ran
+                ctx.set_status(m.name, "timed_out" if started else "skipped")
+                raise
+            finally:
+                events[m.name].set()
 
         await asyncio.gather(*[run_module(m) for m in active.values()])

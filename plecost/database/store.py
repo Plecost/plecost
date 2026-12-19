@@ -65,6 +65,11 @@ class CVEStore:
         if self._engine is not None:
             await self._engine.dispose()
 
+    async def get_db_date(self) -> str | None:
+        """Date of the last applied patch (db_metadata), or None."""
+        from plecost.database.patch_applier import get_last_patch_date
+        return await get_last_patch_date(self._sf)
+
     async def get_rejected_ids(self) -> set[str]:
         """Return all cve_ids present in rejected_cves."""
         async with self._sf() as session:

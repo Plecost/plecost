@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import os
+import sys
 import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 
+from plecost.exceptions import DatabaseNotFoundError
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.engine.scheduler import Scheduler
@@ -72,30 +77,7 @@ class Scanner:
         """Scan multiple targets sequentially and return a list of ScanResults."""
         results: list[ScanResult] = []
         for target_url in urls:
-            opts = ScanOptions(
-                url=target_url,
-                concurrency=self._opts.concurrency,
-                timeout=self._opts.timeout,
-                proxy=self._opts.proxy,
-                modules=self._opts.modules,
-                skip_modules=self._opts.skip_modules,
-                credentials=self._opts.credentials,
-                stealth=self._opts.stealth,
-                aggressive=self._opts.aggressive,
-                user_agent=self._opts.user_agent,
-                random_user_agent=self._opts.random_user_agent,
-                verify_ssl=self._opts.verify_ssl,
-                force=self._opts.force,
-                deep=self._opts.deep,
-                output=self._opts.output,
-                module_options=self._opts.module_options,
-                db_url=self._opts.db_url,
-                # AC-17: propagate brute force fields to each per-target scan
-                brute_force=self._opts.brute_force,
-                brute_force_use_defaults=self._opts.brute_force_use_defaults,
-                brute_force_wordlist=self._opts.brute_force_wordlist,
-                brute_force_combine=self._opts.brute_force_combine,
-            )
+            opts = dataclasses.replace(self._opts, url=target_url)
             # AC-6: propagate all callbacks to the per-target Scanner
             scanner = Scanner(
                 opts,
@@ -108,34 +90,86 @@ class Scanner:
             results.append(result)
         return results
 
+    def run_sync(self) -> ScanResult:
+        """Blocking run() for callers without an event loop (raises inside a running loop)."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.run())
+        raise RuntimeError("run_sync() cannot be used inside a running event loop; use 'await run()' instead")
+
     async def run(self) -> ScanResult:
         start = time.monotonic()
         ctx = ScanContext(self._opts, on_finding=self._on_finding, on_progress=self._on_progress)
-
-        # Initialize CVE store and wordlists asynchronously
-        cve_mod: CVEsModule | None = None
-        plugin_wl: list[str] = []
-        theme_wl: list[str] = []
         store = None
         try:
-            from pathlib import Path
+            store, cve_status, cve_db_date, cve_error, plugin_wl, theme_wl = await self._init_cve_store()
+            if self._opts.require_cve_db and cve_status != "ok":
+                raise DatabaseNotFoundError(
+                    f"CVE database {cve_status}: {cve_error or 'no data'}. Run 'plecost update-db'."
+                )
+            modules = self._build_modules(store, plugin_wl, theme_wl)
+            scheduler = Scheduler(modules, on_module_start=self._on_module_start, on_module_done=self._on_module_done)
+            timed_out = False
+            try:
+                await asyncio.wait_for(self._scan(ctx, scheduler), self._opts.total_timeout)
+            except TimeoutError:
+                timed_out = True
+        finally:
+            if store is not None:
+                await store.dispose()
+        duration = time.monotonic() - start
+        return ScanResult(
+            scan_id=str(uuid.uuid4()), url=self._opts.url, blocked=ctx.blocked,
+            timestamp=datetime.now(), duration_seconds=round(duration, 2),
+            is_wordpress=ctx.is_wordpress, wordpress_version=ctx.wordpress_version,
+            plugins=ctx.plugins, themes=ctx.themes, users=ctx.users,
+            waf_detected=ctx.waf_detected, findings=ctx.findings,
+            summary=_build_summary(ctx.findings),
+            woocommerce=ctx.woocommerce,
+            wp_ecommerce=ctx.wp_ecommerce,
+            magecart=ctx.magecart,
+            cve_status=cve_status, cve_db_date=cve_db_date, cve_error=cve_error,
+            errors=ctx.errors, coverage=ctx.coverage, timed_out=timed_out,
+        )
 
-            from plecost.database.store import CVEStore
-            db_url = self._opts.db_url or f"sqlite+aiosqlite:///{Path.home() / '.plecost' / 'db' / 'plecost.db'}"
+    async def _init_cve_store(
+        self,
+    ) -> tuple[Any, str, str | None, str | None, list[str], list[str]]:
+        """Open the CVE store. Returns (store, status, db_date, error, plugin_wl, theme_wl).
+
+        The store is returned even on a late failure so the caller can dispose it.
+        """
+        from pathlib import Path
+
+        from plecost.database.store import CVEStore
+        opts = self._opts
+        db_url = (
+            opts.db_url
+            or os.environ.get("PLECOST_DB_URL")
+            or f"sqlite+aiosqlite:///{Path.home() / '.plecost' / 'db' / 'plecost.db'}"
+        )
+        store = None
+        try:
             store = CVEStore.from_url(db_url)
-            cve_mod = CVEsModule(store)
-            plugin_top_n = None if self._opts.deep else 150
-            theme_top_n = None if self._opts.deep else 50
+            plugin_top_n = opts.plugin_wordlist_size if opts.plugin_wordlist_size is not None else (None if opts.deep else 150)
+            theme_top_n = opts.theme_wordlist_size if opts.theme_wordlist_size is not None else (None if opts.deep else 50)
             plugin_wl = await store.get_plugins_wordlist(top_n=plugin_top_n)
             theme_wl = await store.get_themes_wordlist(top_n=theme_top_n)
+            db_date = await store.get_db_date()
         except Exception as e:
-            import sys
             print(
                 f"[plecost] Warning: CVE database unavailable ({e}). "
                 "Run 'plecost update-db' to download it.",
                 file=sys.stderr,
             )
+            if store is not None:
+                await store.dispose()
+            return None, "unavailable", None, str(e), [], []
+        status = "ok" if plugin_wl else "empty"
+        return store, status, db_date, None if plugin_wl else "CVE database has no plugin data", plugin_wl, theme_wl
 
+    def _build_modules(self, store: Any, plugin_wl: list[str], theme_wl: list[str]) -> list[ScanModule]:
         modules: list[ScanModule] = [
             FingerprintModule(), WAFModule(),
             PluginsModule(wordlist=plugin_wl),
@@ -154,42 +188,27 @@ class Scanner:
             WPHardeningModule(),
             BruteModule(),
         ]
-        if cve_mod:
-            modules.append(cve_mod)
+        if store is not None:
+            modules.append(CVEsModule(store))
+        return modules
 
-        try:
-            scheduler = Scheduler(modules, on_module_start=self._on_module_start, on_module_done=self._on_module_done)
-            scan_opts = self._opts
+    async def _scan(self, ctx: ScanContext, scheduler: Scheduler) -> None:
+        scan_opts = self._opts
+        async with PlecostHTTPClient(scan_opts) as http:
+            blocked = await self._check_access(ctx, http)
+            if not blocked:
+                await scheduler.run(ctx, http)
+            elif ctx._ssl_verify_failed:
+                # SSL verification failed — auto-retry without certificate verification
+                ctx.blocked = False
+                ctx._ssl_verify_failed = False
+                scan_opts = dataclasses.replace(scan_opts, verify_ssl=False)
+        if not ctx.blocked and scan_opts is not self._opts:
+            # Re-run with SSL disabled
             async with PlecostHTTPClient(scan_opts) as http:
                 blocked = await self._check_access(ctx, http)
                 if not blocked:
                     await scheduler.run(ctx, http)
-                elif ctx._ssl_verify_failed:
-                    # SSL verification failed — auto-retry without certificate verification
-                    ctx.blocked = False
-                    ctx._ssl_verify_failed = False
-                    scan_opts = dataclasses.replace(scan_opts, verify_ssl=False)
-            if not ctx.blocked and scan_opts is not self._opts:
-                # Re-run with SSL disabled
-                async with PlecostHTTPClient(scan_opts) as http:
-                    blocked = await self._check_access(ctx, http)
-                    if not blocked:
-                        await scheduler.run(ctx, http)
-        finally:
-            if store is not None:
-                await store.dispose()
-        duration = time.monotonic() - start
-        return ScanResult(
-            scan_id=str(uuid.uuid4()), url=self._opts.url, blocked=ctx.blocked,
-            timestamp=datetime.now(), duration_seconds=round(duration, 2),
-            is_wordpress=ctx.is_wordpress, wordpress_version=ctx.wordpress_version,
-            plugins=ctx.plugins, themes=ctx.themes, users=ctx.users,
-            waf_detected=ctx.waf_detected, findings=ctx.findings,
-            summary=_build_summary(ctx.findings),
-            woocommerce=ctx.woocommerce,
-            wp_ecommerce=ctx.wp_ecommerce,
-            magecart=ctx.magecart,
-        )
 
     async def _check_access(self, ctx: ScanContext, http: PlecostHTTPClient) -> bool:
         """Pre-flight: probe the target URL. Returns True (blocked) if access is denied."""
