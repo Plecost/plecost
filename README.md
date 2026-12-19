@@ -102,6 +102,16 @@ plecost scan https://target.example --modules fingerprint,plugins,cves
 plecost scan https://target.example --skip-modules ssl_tls,webshells
 ```
 
+## Docker
+
+```bash
+docker build -t plecost .
+docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost update-db
+docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost scan https://target.example
+```
+
+The entrypoint is `plecost`, so everything after the image name is a normal Plecost command. The volume keeps the CVE database between runs.
+
 ## Run it in CI
 
 `--format sarif` plus `--fail-on` is the whole integration. Ready-made GitHub Actions and GitLab jobs are in [docs/ci.md](docs/ci.md).

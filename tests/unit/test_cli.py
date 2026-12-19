@@ -317,3 +317,25 @@ def test_sarif_more_than_20_targets_exit_2(tmp_path):
     f.write_text("\n".join(f"https://h{i}.com" for i in range(21)))
     r = _scan(["-T", str(f), "--format", "sarif"])
     assert r.exit_code == 2 and r.stdout.strip() == ""
+
+
+def test_every_module_has_translated_description_in_both_locales():
+    from plecost.cli import _ALL_MODULE_NAMES
+    from plecost.i18n import set_language, t
+
+    try:
+        for lang in ("en", "es"):
+            set_language(lang)
+            for name in _ALL_MODULE_NAMES:
+                key = f"cli.modules.descriptions.{name}"
+                assert t(key) != key, f"{lang}: raw i18n key for {name}"
+    finally:
+        set_language("en")
+
+
+def test_reporter_version_matches_package_metadata():
+    from importlib.metadata import version
+
+    from plecost.reporters import terminal
+
+    assert terminal._PLECOST_VERSION == version("plecost")

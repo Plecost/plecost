@@ -84,6 +84,7 @@
         "content_analysis": "Detect card skimming and hardcoded secrets",
         "auth": "Authenticated scan (requires --user --password)",
         "cves": "Correlate found software with CVE database",
+        "supply_chain": "Detect compromised plugin releases and supply-chain backdoors",
         "woocommerce": "Detect WooCommerce and its configuration",
         "wp_ecommerce": "Detect WP eCommerce and check for vulnerabilities",
         "magecart": "Detect Magecart/card-skimming scripts on checkout pages",
