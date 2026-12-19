@@ -702,6 +702,21 @@
       "title": "WordPress version is outdated",
       "description": "The detected WordPress version is older than the known latest version (6.8.1). Outdated WordPress installations may be vulnerable to publicly disclosed security issues.",
       "remediation": "Update WordPress to the latest version immediately via Dashboard > Updates or WP-CLI: wp core update."
+    },
+    "pc_bru_008": {
+      "title": "Brute force enabled but no wordlist provided",
+      "description": "Brute force was enabled (--brute-force) but no password source was configured. Use --brute-force-defaults to activate the built-in wordlist, or --brute-force-wordlist <path> to supply an external one.",
+      "remediation": "Supply a wordlist via --brute-force-defaults or --brute-force-wordlist."
+    },
+    "pc_pre_002": {
+      "title": "SSL certificate verification failed - retrying without verification",
+      "description": "The target has an SSL/TLS certificate that could not be verified. Plecost automatically retries with SSL verification disabled.",
+      "remediation": "The site's certificate is not trusted by the system CA bundle. Use --no-verify-ssl explicitly to suppress this notice."
+    },
+    "pc_thm_001": {
+      "title": "Theme version disclosed",
+      "description": "The theme version is publicly readable from its style.css file.",
+      "remediation": "Keep themes updated. Remove unused themes."
     }
   }
 }

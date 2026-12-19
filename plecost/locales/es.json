@@ -661,6 +661,61 @@
       "title": "La versión de WordPress está desactualizada",
       "description": "La versión de WordPress detectada es anterior a la última versión conocida (6.8.1). Las instalaciones de WordPress desactualizadas pueden ser vulnerables a problemas de seguridad divulgados públicamente.",
       "remediation": "Actualizar WordPress a la última versión inmediatamente via Panel > Actualizaciones o WP-CLI: wp core update."
+    },
+    "pc_usr_003": {
+      "title": "Enumeración de usuarios mediante el sitemap de WordPress",
+      "description": "El sitemap de usuarios de WordPress (/wp-sitemap-users-1.xml) expone nombres de usuario.",
+      "remediation": "Desactivar el sitemap de usuarios con add_filter('wp_sitemaps_add_provider', ...)."
+    },
+    "pc_usr_004": {
+      "title": "Enumeración de usuarios mediante el feed RSS",
+      "description": "El feed RSS expone los nombres de los autores en el elemento dc:creator.",
+      "remediation": "Quitar la información de autor de los feeds RSS."
+    },
+    "pc_usr_005": {
+      "title": "Enumeración de usuarios mediante el sitemap de autores de Yoast",
+      "description": "El sitemap de autores de Yoast SEO (/author-sitemap.xml) expone nombres de usuario.",
+      "remediation": "Desactivar los sitemaps de autores en los ajustes de Yoast SEO."
+    },
+    "pc_bru_001": {
+      "title": "Credenciales válidas de WordPress encontradas por fuerza bruta",
+      "description": "El ataque de fuerza bruta encontró pares de credenciales válidos para el login de WordPress.",
+      "remediation": "Cambiar de inmediato todas las contraseñas encontradas. Activar 2FA. Implantar bloqueo de cuentas."
+    },
+    "pc_bru_002": {
+      "title": "2FA detectado en el login de WordPress",
+      "description": "Se detectó autenticación en dos pasos en la página de login.",
+      "remediation": "Mantener 2FA activado y exigirlo a todos los usuarios."
+    },
+    "pc_bru_003": {
+      "title": "Fuerza bruta detenida u omitida",
+      "description": "La fuerza bruta se detuvo por limitación de peticiones o se omitió porque no se encontraron usuarios.",
+      "remediation": "La limitación de peticiones es un control positivo. Asegurarse de que está bien configurada."
+    },
+    "pc_bru_004": {
+      "title": "Fuerza bruta completada: sin credenciales válidas",
+      "description": "La fuerza bruta terminó sin encontrar credenciales válidas.",
+      "remediation": "Seguir exigiendo contraseñas robustas y bloqueo de cuentas."
+    },
+    "pc_bru_007": {
+      "title": "Fuerza bruta detenida: limitación de peticiones o cortacircuitos agotado",
+      "description": "El objetivo limitó los intentos de login. Si se recibieron tres o más respuestas 429 o reinicios de conexión seguidos, se activó el cortacircuitos adaptativo, que esperó hasta 60 s (ventanas de 10 s + 20 s + 30 s) antes de rendirse. Campos de evidencia: total_wait_seconds (0 si se detuvo al instante), attempts_made.",
+      "remediation": "La limitación de peticiones es un control de seguridad positivo. Asegurarse de que está bien configurada."
+    },
+    "pc_bru_008": {
+      "title": "Fuerza bruta activada pero sin lista de contraseñas",
+      "description": "Se activó la fuerza bruta (--brute-force) pero no se configuró ninguna fuente de contraseñas. Usa --brute-force-defaults para la lista integrada o --brute-force-wordlist <ruta> para una externa.",
+      "remediation": "Aportar una lista con --brute-force-defaults o --brute-force-wordlist."
+    },
+    "pc_pre_002": {
+      "title": "Falló la verificación del certificado SSL: se reintenta sin verificar",
+      "description": "El objetivo tiene un certificado SSL/TLS que no se pudo verificar. Plecost reintenta automáticamente sin verificación SSL.",
+      "remediation": "El certificado del sitio no es de confianza para el almacén de CA del sistema. Usa --no-verify-ssl para silenciar este aviso."
+    },
+    "pc_thm_001": {
+      "title": "Versión del tema divulgada",
+      "description": "La versión del tema se puede leer públicamente en su style.css.",
+      "remediation": "Mantener los temas actualizados. Eliminar los que no se usen."
     }
   }
 }

@@ -45,6 +45,7 @@ KNOWN_FINDING_IDS = [
     "PC-EMRG-001", "PC-EMRG-002", "PC-EMRG-003", "PC-EMRG-004", "PC-EMRG-005",
     "PC-BRUTE-001", "PC-BRUTE-002", "PC-BRUTE-003", "PC-BRUTE-004",
     "PC-WPH-001",
+    "PC-THM-001",
 ]
 
 _ID_PATTERN = re.compile(r'^PC-[A-Z]+-\d{3}$')
@@ -59,3 +60,34 @@ def test_all_finding_ids_follow_format():
 def test_no_duplicate_finding_ids():
     assert len(KNOWN_FINDING_IDS) == len(set(KNOWN_FINDING_IDS)), \
         "Duplicate finding IDs detected!"
+
+
+def test_registry_ids_are_known_and_have_en_es_texts():
+    from plecost.catalog import _FINDINGS_REGISTRY, _finding_key
+    from plecost.i18n import _get_nested, _load
+
+    assert set(_FINDINGS_REGISTRY) == set(KNOWN_FINDING_IDS)
+    for lang in ("en", "es"):
+        data = _load(lang)
+        for fid in _FINDINGS_REGISTRY:
+            for part in ("title", "description", "remediation"):
+                assert _get_nested(data, f"findings.{_finding_key(fid)}.{part}"), (lang, fid, part)
+
+
+def test_every_id_literal_in_modules_is_registered():
+    from pathlib import Path
+
+    import plecost
+    from plecost.catalog import _FINDINGS_REGISTRY
+
+    root = Path(plecost.__file__).parent
+    found: set[str] = set()
+    for py in list((root / "modules").rglob("*.py")) + [root / "scanner.py"]:
+        found |= set(re.findall(r'"(PC-[A-Z]+-\d+)"', py.read_text(encoding="utf-8")))
+    assert found - set(_FINDINGS_REGISTRY) == set()
+
+
+def test_dynamic_cve_ids_covered_by_pattern():
+    from plecost.catalog import CVE_ID_PATTERN
+
+    assert CVE_ID_PATTERN.startswith("PC-CVE-")

@@ -85,5 +85,13 @@ class CVEsModule(ScanModule):
             remediation=vuln.remediation,
             references=vuln.references,
             cvss_score=vuln.cvss_score,
-            module=self.name
+            module=self.name,
+            cve_id=vuln.cve_id,
+            has_exploit=vuln.has_exploit,
+            fixed_version=vuln.version_end_excl,
+            affected_range=version_range,
+            component=vuln.software_slug,
+            component_type=vuln.software_type,
+            installed_version=installed_version,
+            cvss=vuln.cvss_score,
         )

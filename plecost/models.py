@@ -124,6 +124,17 @@ class Finding:
     cvss_score: float | None
     module: str
     category: str = field(default="")
+    # Typed CVE fields (additive; only populated for PC-CVE-* findings)
+    cve_id: str | None = None
+    has_exploit: bool = False
+    kev: bool = False  # not populated: the CVE DB folds CISA KEV into has_exploit
+    fixed_version: str | None = None
+    affected_range: str | None = None
+    component: str | None = None  # plugin/theme slug, or "wordpress"
+    component_type: str | None = None  # "plugin" | "theme" | "core"
+    installed_version: str | None = None
+    cvss: float | None = None
+    cvss_vector: str | None = None  # not stored in the CVE DB
 
     def __post_init__(self) -> None:
         if not self.category:
