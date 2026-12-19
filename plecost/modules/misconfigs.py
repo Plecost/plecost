@@ -17,11 +17,11 @@ _ADMINER_SIGNATURE_RE = re.compile(r'class Adminer', re.IGNORECASE)
 
 # install.php: only flag if the active installation form is present (language-independent HTML)
 # A healthy "Already installed" page has no such input field.
-_INSTALL_ACTIVE_RE = re.compile(r'<input[^>]+name=["\']weblog_title', re.IGNORECASE)
+_INSTALL_ACTIVE_RE = re.compile(r'<input[^<>]{1,1000}name=["\']weblog_title', re.IGNORECASE)
 
 # upgrade.php: only flag if the upgrade form/link is present (language-independent HTML)
 # A "No upgrade required" page has no such form or upgrade link.
-_UPGRADE_ACTIVE_RE = re.compile(r'<(?:form|a)[^>]+(?:upgrade\.php|do_upgrade)', re.IGNORECASE)
+_UPGRADE_ACTIVE_RE = re.compile(r'<(?:form|a)[^<>]{1,1000}(?:upgrade\.php|do_upgrade)', re.IGNORECASE)
 
 _CHECKS = [
     # (path, finding_id, rem_id, severity, title_key, description_key, remediation_key,

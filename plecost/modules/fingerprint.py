@@ -7,7 +7,9 @@ from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Severity
 from plecost.modules.base import ScanModule
 
-_META_RE = re.compile(r'<meta[^>]+name=["\']generator["\'][^>]+content=["\']WordPress\s*([\d.]+)', re.IGNORECASE)
+# Cut each tag first (no '<' inside, bounded) so matching stays linear on hostile bodies.
+_META_TAG_RE = re.compile(r'<meta\b[^<>]{0,1000}>', re.IGNORECASE)
+_META_RE = re.compile(r'<meta[^<>]{1,1000}name=["\']generator["\'][^<>]{1,1000}content=["\']WordPress\s*([\d.]+)', re.IGNORECASE)
 _ASSET_VER_RE = re.compile(r'/wp-(?:includes|admin)/[^"\'\s]*\?ver=(\d+\.\d+(?:\.\d+)?)[&"\'\s]')
 _VER_RE = re.compile(r'[Vv]ersion[:\s]+([\d.]+)')
 _GENERATOR_FEED_RE = re.compile(r'<generator>.*?/([\d.]+)</generator>')
@@ -51,7 +53,7 @@ class FingerprintModule(ScanModule):
             r = await http.get(ctx.url + "/")
             if r.status_code != 200:
                 return False
-            if m := _META_RE.search(r.text):
+            if m := next(filter(None, (_META_RE.search(t.group(0)) for t in _META_TAG_RE.finditer(r.text))), None):
                 ctx.is_wordpress = True
                 ctx.wordpress_version = m.group(1)
                 ctx.add_finding(Finding(

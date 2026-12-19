@@ -8,9 +8,9 @@ from plecost.models import Finding, Severity
 from plecost.modules.base import ScanModule
 
 _SKIMMER_RE = re.compile(r'(magecart|skimmer|cc-number|cardnumber)', re.IGNORECASE)
-_IFRAME_RE = re.compile(r'<iframe[^>]+src=["\']https?://([^"\']+)["\']', re.IGNORECASE)
+_IFRAME_RE = re.compile(r'<iframe[^<>]{1,1000}src=["\']https?://([^"\']+)["\']', re.IGNORECASE)
 _SECRET_RE = re.compile(r'api[_-]?key\s*[=:]\s*["\'][A-Za-z0-9]{20,}', re.IGNORECASE)
-_SCRIPT_SRC_RE = re.compile(r'<script[^>]+src=["\']([^"\']+)["\']', re.IGNORECASE)
+_SCRIPT_SRC_RE = re.compile(r'<script[^<>]{1,1000}src=["\']([^"\']+)["\']', re.IGNORECASE)
 
 # Domains that are legitimate and should not trigger PC-CNT-002
 _TRUSTED_IFRAME_DOMAINS = frozenset({

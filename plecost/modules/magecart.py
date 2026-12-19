@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 # Matches <script src="https://EXTERNAL_DOMAIN/...">
 _SCRIPT_SRC_RE = re.compile(
-    r'<script[^>]+\bsrc=["\']?(https?://[^"\'\s>]+)["\']?',
+    r'<script[^<>]{1,1000}\bsrc=["\']?(https?://[^"\'\s>]+)["\']?',
     re.IGNORECASE,
 )
 
