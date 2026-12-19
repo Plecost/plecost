@@ -48,6 +48,8 @@ KNOWN_FINDING_IDS = [
     "PC-WPH-001",
     "PC-THM-001", "PC-THM-002", "PC-THM-003",
     "PC-PLG-001", "PC-PLG-002", "PC-PLG-003",
+    # 4.10: backups and media (PC-BKP-004 was cut)
+    "PC-BKP-001", "PC-BKP-002", "PC-BKP-003", "PC-MED-001",
 ]
 
 _ID_PATTERN = re.compile(r'^PC-[A-Z]+-\d{3}$')

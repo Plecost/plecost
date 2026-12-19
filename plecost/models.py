@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import InitVar, asdict, dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -102,6 +103,8 @@ _CATEGORY_PREFIXES: list[tuple[str, str]] = [
     ("PC-TTH-",    "timthumb"),
     ("PC-EMRG-",   "emergency_scripts"),
     ("PC-WPH-",    "wp_hardening"),
+    ("PC-BKP-",    "backup_files"),
+    ("PC-MED-",    "media_enumeration"),
 ]
 
 
@@ -112,6 +115,21 @@ def derive_finding_category(finding_id: str) -> str:
         if finding_id.startswith(prefix):
             return category
     return "other"
+
+
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_FORBIDDEN_HEADERS = {"content-length", "transfer-encoding", "connection"}
+
+
+def validate_headers(headers: dict[str, str]) -> None:
+    """Raise ValueError for non-token names, values with CR/LF/NUL, or framing headers."""
+    for name, value in headers.items():
+        if not _HEADER_NAME_RE.match(name):
+            raise ValueError(f"Invalid header name: {name!r}")
+        if name.lower() in _FORBIDDEN_HEADERS:
+            raise ValueError(f"Header not allowed: {name}")
+        if any(c in value for c in "\r\n\0"):
+            raise ValueError(f"Invalid characters in value of header {name}")
 
 
 @dataclass
@@ -143,6 +161,8 @@ class Finding:
     installed_version: str | None = None
     cvss: float | None = None
     cvss_vector: str | None = None  # not stored in the CVE DB
+    epss: float | None = None  # EPSS probability 0..1, only for CVE findings
+    exploit_refs: list[str] = field(default_factory=list)  # public exploit/PoC links (max 5)
 
     def __post_init__(self) -> None:
         if not self.category:
@@ -305,7 +325,7 @@ class ScanOptions:
     proxy: str | None = None
     modules: list[str] | None = None   # None = all modules
     skip_modules: list[str] = field(default_factory=list)
-    credentials: tuple[str, str] | None = None
+    credentials: tuple[str, str] | None = field(default=None, repr=False)
     stealth: bool = False
     aggressive: bool = False
     user_agent: str = "Plecost/4.0"
@@ -333,6 +353,13 @@ class ScanOptions:
     theme_wordlist_size: int | None = None  # None = 50 in fast mode, all in deep mode
     max_evidence_chars: int | None = 4000  # cap on evidence strings stored in findings
     allow_private_networks: bool = True  # False (SaaS): refuse private/loopback/link-local targets on every hop
+    # Request shaping and CI options (4.10); "Host" only for the target host, "Cookie" goes to the jar
+    headers: dict[str, str] = field(default_factory=dict, repr=False)
+    rate_limit: float | None = None  # max requests/second to the target, all modules; None = unlimited
+    scope: list[str] = field(default_factory=list)  # extra in-scope hosts; empty = no restriction
+    follow_redirects: bool = True  # default for requests that do not pass follow_redirects
+    brute_force_resume: str | None = None  # JSON state file, updated while the attack runs
+    brute_force_xmlrpc_multicall: bool = False  # only used when the WordPress version is known and < 4.4
     # Never valid: only present so a mistaken ScanOptions(user=..., password=...) gets a useful hint
     user: InitVar[str | None] = None
     password: InitVar[str | None] = None
@@ -340,3 +367,4 @@ class ScanOptions:
     def __post_init__(self, user: str | None, password: str | None) -> None:
         if user is not None or password is not None:
             raise TypeError("ScanOptions has no 'user'/'password': use credentials=(user, password)")
+        validate_headers(self.headers)

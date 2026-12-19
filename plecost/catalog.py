@@ -731,10 +731,42 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "references": ["https://www.monarx.com/press-news/advanced-wordpress-backdoor-campaign", "https://wiz.io/blog/wp2shell-cve-2026-63030-cve-2026-60137"],
         "remediation_id": "REM-REST-004",
     },
+    "PC-BKP-001": {
+        "title": "Configuration file backup exposes credentials",
+        "severity": "CRITICAL",
+        "description": "A copy of wp-config.php (editor swap file, .bak, .old, .orig and similar) is downloadable and contains database settings. Anyone can read the database credentials and secret keys.",
+        "remediation": "Delete the file from the web root, rotate the database password and the WordPress salts, and make the editor and deploy process stop leaving copies there.",
+        "references": [],
+        "remediation_id": "REM-BKP-001",
+    },
+    "PC-BKP-002": {
+        "title": "Database export is downloadable",
+        "severity": "HIGH",
+        "description": "A database dump (.sql, .sql.gz or .sql.zip) is reachable over HTTP. It normally holds user hashes, emails and private content.",
+        "remediation": "Delete the dump from the web root, move backups outside the document root, and reset the passwords of every user whose hash was in the dump.",
+        "references": [],
+        "remediation_id": "REM-BKP-002",
+    },
+    "PC-BKP-003": {
+        "title": "Backup folder with directory listing",
+        "severity": "HIGH",
+        "description": "A backup plugin folder lists its archives publicly. Archives contain the whole site, including wp-config.php and the database.",
+        "remediation": "Disable directory listing, deny web access to the backup folder, delete the exposed archives and rotate the database password and salts.",
+        "references": [],
+        "remediation_id": "REM-BKP-003",
+    },
+    "PC-MED-001": {
+        "title": "Media library listed through the REST API",
+        "severity": "INFO",
+        "description": "The REST API lists the site media without authentication. Uploads can reveal internal documents and file naming that helps other attacks.",
+        "remediation": "Review what is public in the media library. If the listing is not needed, restrict the wp/v2/media route for anonymous users.",
+        "references": [],
+        "remediation_id": "REM-MED-001",
+    },
 }
 
-# Dynamic IDs: one per CVE, built by modules/cves.py as PC-CVE-<cve_id> / REM-CVE-<cve_id>
-CVE_ID_PATTERN = "PC-CVE-<CVE-ID>"
+# Dynamic IDs: one per CVE, built by modules/cves.py as PC-CVE-<cve_id or WPV-id> / REM-CVE-<cve_id>
+CVE_ID_PATTERN = "PC-CVE-<CVE-ID or WPV-ID>"
 
 
 @dataclass(frozen=True)

@@ -20,6 +20,7 @@ from plecost.engine.http_client import BlockedDestinationError, PlecostHTTPClien
 from plecost.engine.scheduler import Scheduler
 from plecost.models import Finding, ScanOptions, ScanResult, ScanSummary, Severity
 from plecost.modules.auth import AuthModule
+from plecost.modules.backups import BackupsModule
 from plecost.modules.base import ScanModule
 from plecost.modules.brute import BruteModule
 from plecost.modules.brute_force import BruteForceModule
@@ -31,6 +32,7 @@ from plecost.modules.emergency_scripts import EmergencyScriptsModule
 from plecost.modules.fingerprint import FingerprintModule
 from plecost.modules.http_headers import HTTPHeadersModule
 from plecost.modules.magecart import MagecartModule
+from plecost.modules.media import MediaModule
 from plecost.modules.misconfigs import MisconfigsModule
 from plecost.modules.plugins import PluginsModule
 from plecost.modules.rest_api import RESTAPIModule
@@ -213,6 +215,7 @@ class Scanner:
             WPHardeningModule(store),
             SupplyChainModule(),
             BruteModule(),
+            BackupsModule(), MediaModule(),
         ]
         if store is not None:
             modules.append(CVEsModule(store))

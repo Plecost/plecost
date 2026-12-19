@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import sys
+from enum import Enum
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
@@ -16,7 +18,7 @@ from plecost.database.update import (  # noqa: F401  (re-exported for tests)
 )
 from plecost.catalog import _FINDINGS_REGISTRY, _finding_key
 from plecost.i18n import set_language, t
-from plecost.models import ScanOptions
+from plecost.models import ScanOptions, validate_headers
 
 if TYPE_CHECKING:
     pass
@@ -81,7 +83,60 @@ _ALL_MODULE_NAMES = [
     "emergency_scripts",
     "wp_hardening",
     "brute",
+    "backups",
+    "media",
 ]
+
+
+class OutputFormat(str, Enum):
+    terminal = "terminal"
+    json = "json"
+    jsonl = "jsonl"
+    sarif = "sarif"
+    csv = "csv"
+
+
+class FailOn(str, Enum):
+    critical = "critical"
+    high = "high"
+    medium = "medium"
+    low = "low"
+    info = "info"
+    none = "none"
+
+
+def _build_headers(
+    header: list[str], cookie: str | None, http_auth: str | None, vhost: str | None
+) -> dict[str, str]:
+    """Turn -H/--cookie/--http-auth/--vhost into ScanOptions.headers; BadParameter (exit 2) on any error."""
+    headers: dict[str, str] = {}
+    seen: dict[str, str] = {}  # lower-case name -> source flag, to reject two sources for one header
+
+    def put(name: str, value: str, source: str) -> None:
+        prev = seen.get(name.lower())
+        if prev is not None:
+            raise typer.BadParameter(f"header {name} is set by both {prev} and {source}")
+        seen[name.lower()] = source
+        headers[name] = value
+
+    for raw in header:
+        name, sep, value = raw.partition(":")
+        if not sep or not name.strip():
+            raise typer.BadParameter(f"expected 'Name: value', got {raw!r}", param_hint="-H/--header")
+        put(name.strip(), value.strip(), "-H")
+    if cookie is not None:
+        put("Cookie", cookie, "--cookie")
+    if http_auth is not None:
+        if ":" not in http_auth:
+            raise typer.BadParameter("expected USER:PASS", param_hint="--http-auth")
+        put("Authorization", "Basic " + base64.b64encode(http_auth.encode()).decode(), "--http-auth")
+    if vhost is not None:
+        put("Host", vhost, "--vhost")
+    try:
+        validate_headers(headers)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    return headers
 
 
 def _parse_module_options(raw: list[str]) -> dict[str, dict[str, str]]:
@@ -132,6 +187,19 @@ def scan(
     brute_force_defaults: bool = typer.Option(False, "--brute-force-defaults", help="Use built-in password list for brute force (requires --brute-force)"),
     brute_force_wordlist: str | None = typer.Option(None, "--brute-force-wordlist", help="Path to external password wordlist for brute force"),
     brute_force_combine: bool = typer.Option(False, "--brute-force-combine", help="Combine external wordlist with internal password list"),
+    fmt: OutputFormat = typer.Option(OutputFormat.terminal, "--format", help="Output format: terminal, json, jsonl, sarif or csv"),
+    fail_on: FailOn = typer.Option(FailOn.high, "--fail-on", help="Exit 1 when a finding has at least this severity (none = never)"),
+    header: list[str] = typer.Option([], "-H", "--header", help="Extra request header 'Name: value'. Can be repeated."),
+    cookie: str | None = typer.Option(None, "--cookie", help="Cookie header value, e.g. 'a=1; b=2' (sent only to the target host)"),
+    http_auth: str | None = typer.Option(None, "--http-auth", envvar="PLECOST_HTTP_AUTH", help="HTTP basic auth USER:PASS"),
+    vhost: str | None = typer.Option(None, "--vhost", help="Host header to send to the target (virtual host)"),
+    user_agent: str = typer.Option(ScanOptions.user_agent, "--user-agent", help="User-Agent header"),
+    rate_limit: float | None = typer.Option(None, "--rate-limit", min=0.001, help="Max requests per second to the target"),
+    scope: str | None = typer.Option(None, "--scope", help="Comma-separated extra in-scope hosts (e.g. '*.cdn.example.com')"),
+    follow_redirects: bool = typer.Option(True, "--follow-redirects/--no-follow-redirects", help="Follow HTTP redirects by default"),
+    max_duration: float | None = typer.Option(None, "--max-duration", min=1, help="Stop the scan after this many seconds and return a partial result"),
+    brute_force_resume: str | None = typer.Option(None, "--brute-force-resume", help="JSON state file to resume a brute force run"),
+    brute_force_multicall: bool = typer.Option(False, "--brute-force-multicall", help="Use xmlrpc system.multicall (only on WordPress < 4.4)"),
 ) -> None:
     """Scan a WordPress site for security vulnerabilities."""
     if lang:
@@ -152,6 +220,8 @@ def scan(
     else:
         console.print("[red]Error: provide a URL argument or --targets file.[/red]")
         raise typer.Exit(1)
+
+    headers = _build_headers(header, cookie, http_auth, vhost)
 
     try:
         uvloop = __import__("uvloop")
@@ -189,6 +259,14 @@ def scan(
             brute_force_use_defaults=brute_force_defaults,
             brute_force_wordlist=brute_force_wordlist,
             brute_force_combine=brute_force_combine,
+            user_agent=user_agent,
+            headers=headers,
+            rate_limit=rate_limit,
+            scope=[h.strip() for h in scope.split(",") if h.strip()] if scope else [],
+            follow_redirects=follow_redirects,
+            total_timeout=max_duration,
+            brute_force_resume=brute_force_resume,
+            brute_force_xmlrpc_multicall=brute_force_multicall,
         )
 
         if deep:
@@ -379,6 +457,7 @@ def modules_list(
         "wp_ecommerce": "fingerprint",
         "magecart": "fingerprint, woocommerce, wp_ecommerce",
         "brute_force": "users",
+        "backups": "fingerprint", "media": "fingerprint",
     }
     for name in _ALL_MODULE_NAMES:
         desc = t(f"cli.modules.descriptions.{name}")

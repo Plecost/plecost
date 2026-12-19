@@ -91,7 +91,9 @@
         "timthumb": "Detect TimThumb image-resizing script (known RCE vector)",
         "emergency_scripts": "Detect emergency admin scripts (authentication bypass risk)",
         "wp_hardening": "Check WordPress version against latest known release",
-        "brute": "Brute force WordPress credentials via XML-RPC and wp-login.php"
+        "brute": "Brute force WordPress credentials via XML-RPC and wp-login.php",
+        "backups": "Probe for exposed wp-config copies, database dumps and backup folders",
+        "media": "List the media library exposed through the REST API"
       }
     },
     "explain": {
@@ -757,6 +759,26 @@
       "title": "REST API namespace used by known WordPress backdoors",
       "description": "The REST API index lists a namespace that WordPress core never registers and that known backdoors use for remote command execution. The site is very likely compromised.",
       "remediation": "Find and remove the plugin or mu-plugin registering the namespace, audit users and files, and rotate all credentials."
+    },
+    "pc_bkp_001": {
+      "title": "Configuration file backup exposes credentials",
+      "description": "A copy of wp-config.php (editor swap file, .bak, .old, .orig and similar) is downloadable and contains database settings. Anyone can read the database credentials and secret keys.",
+      "remediation": "Delete the file from the web root, rotate the database password and the WordPress salts, and make the editor and deploy process stop leaving copies there."
+    },
+    "pc_bkp_002": {
+      "title": "Database export is downloadable",
+      "description": "A database dump (.sql, .sql.gz or .sql.zip) is reachable over HTTP. It normally holds user hashes, emails and private content.",
+      "remediation": "Delete the dump from the web root, move backups outside the document root, and reset the passwords of every user whose hash was in the dump."
+    },
+    "pc_bkp_003": {
+      "title": "Backup folder with directory listing",
+      "description": "A backup plugin folder lists its archives publicly. Archives contain the whole site, including wp-config.php and the database.",
+      "remediation": "Disable directory listing, deny web access to the backup folder, delete the exposed archives and rotate the database password and salts."
+    },
+    "pc_med_001": {
+      "title": "Media library listed through the REST API",
+      "description": "The REST API lists the site media without authentication. Uploads can reveal internal documents and file naming that helps other attacks.",
+      "remediation": "Review what is public in the media library. If the listing is not needed, restrict the wp/v2/media route for anonymous users."
     }
   }
 }

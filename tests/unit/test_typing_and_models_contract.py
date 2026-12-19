@@ -69,3 +69,14 @@ def test_scan_options_init_order_puts_initvars_last() -> None:
     params = list(inspect.signature(ScanOptions).parameters)
     assert params[-2:] == ["user", "password"]
     assert params.index("allow_private_networks") > params.index("max_evidence_chars")
+
+
+def test_scan_options_4_10_fields_are_appended_in_order() -> None:
+    names = [f.name for f in dataclasses.fields(ScanOptions)]
+    tail = ["headers", "rate_limit", "scope", "follow_redirects", "brute_force_resume", "brute_force_xmlrpc_multicall"]
+    assert names[names.index("allow_private_networks") + 1 :] == tail
+
+
+def test_finding_new_fields_are_last() -> None:
+    names = [f.name for f in dataclasses.fields(Finding)]
+    assert names[-2:] == ["epss", "exploit_refs"]

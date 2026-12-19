@@ -14,6 +14,7 @@ dependencies = [
     "httpcore>=1.0,<2",
     "cryptography>=42",
     "tenacity>=8",
+    "aiolimiter>=1.1",
     "typer>=0.12",
     "rich>=13",
     "packaging>=24",
@@ -33,6 +34,7 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "asyncpg>=0.29",
+    "jsonschema>=4",
 ]
 
 [project.scripts]

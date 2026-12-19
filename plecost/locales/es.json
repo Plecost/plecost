@@ -90,7 +90,9 @@
         "timthumb": "Detectar script TimThumb de redimensionamiento de imágenes (vector RCE conocido)",
         "emergency_scripts": "Detectar scripts de administración de emergencia (riesgo de bypass de autenticación)",
         "wp_hardening": "Verificar versión de WordPress frente a la última versión conocida",
-        "brute": "Fuerza bruta de credenciales WordPress via XML-RPC y wp-login.php"
+        "brute": "Fuerza bruta de credenciales WordPress via XML-RPC y wp-login.php",
+        "backups": "Busca copias de wp-config, volcados de base de datos y carpetas de copias expuestos",
+        "media": "Lista la biblioteca de medios expuesta por la API REST"
       }
     },
     "explain": {
@@ -756,6 +758,26 @@
       "title": "Espacio de nombres de la API REST usado por puertas traseras conocidas",
       "description": "El índice de la API REST lista un espacio de nombres que el núcleo de WordPress nunca registra y que usan puertas traseras conocidas para ejecutar comandos. El sitio está muy probablemente comprometido.",
       "remediation": "Localizar y eliminar el plugin o mu-plugin que registra el espacio de nombres, revisar usuarios y ficheros y rotar todas las credenciales."
+    },
+    "pc_bkp_001": {
+      "title": "Copia de un fichero de configuración expone credenciales",
+      "description": "Se puede descargar una copia de wp-config.php (fichero de intercambio del editor, .bak, .old, .orig y similares) con los datos de la base de datos. Cualquiera puede leer las credenciales y las claves secretas.",
+      "remediation": "Borrar el fichero de la raíz web, rotar la contraseña de la base de datos y las salts de WordPress, y evitar que el editor o el despliegue dejen copias ahí."
+    },
+    "pc_bkp_002": {
+      "title": "Volcado de base de datos descargable",
+      "description": "Un volcado de la base de datos (.sql, .sql.gz o .sql.zip) es accesible por HTTP. Suele contener hashes de usuarios, correos y contenido privado.",
+      "remediation": "Borrar el volcado de la raíz web, guardar las copias fuera del directorio público y restablecer la contraseña de los usuarios cuyo hash estaba en el volcado."
+    },
+    "pc_bkp_003": {
+      "title": "Carpeta de copias de seguridad con listado de directorio",
+      "description": "La carpeta de un plugin de copias lista sus archivos públicamente. Los archivos contienen todo el sitio, incluidos wp-config.php y la base de datos.",
+      "remediation": "Desactivar el listado de directorios, denegar el acceso web a la carpeta, borrar los archivos expuestos y rotar la contraseña de la base de datos y las salts."
+    },
+    "pc_med_001": {
+      "title": "Biblioteca de medios listada por la API REST",
+      "description": "La API REST lista los medios del sitio sin autenticación. Los ficheros subidos pueden revelar documentos internos y nombres que ayudan a otros ataques.",
+      "remediation": "Revisar qué es público en la biblioteca de medios. Si el listado no hace falta, restringir la ruta wp/v2/media a usuarios anónimos."
     }
   }
 }
