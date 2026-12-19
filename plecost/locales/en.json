@@ -732,6 +732,16 @@
       "title": "Plugin appears abandoned",
       "description": "The plugin has not received an update in more than two years and may contain unpatched vulnerabilities.",
       "remediation": "Replace the plugin with a maintained alternative."
+    },
+    "pc_plg_003": {
+      "title": "Plugin closed on WordPress.org",
+      "description": "WordPress.org closed this plugin (often for a security issue), so it no longer receives updates.",
+      "remediation": "Remove the plugin or replace it with a maintained alternative."
+    },
+    "pc_thm_003": {
+      "title": "Theme appears abandoned",
+      "description": "The theme has not received an update in more than two years and may contain unpatched vulnerabilities.",
+      "remediation": "Replace the theme with a maintained alternative."
     }
   }
 }

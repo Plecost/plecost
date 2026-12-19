@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING
+
+import httpx
 
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
@@ -19,7 +22,40 @@ _QVER_RE = re.compile(r'\?ver=([\d.]+)')
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 
 
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
+_WPORG_API = "https://api.wordpress.org/plugins/info/1.2/"
+_MAX_WPORG_BYTES = 1_048_576
+
+
+async def _wporg_closed(client: httpx.AsyncClient, slug: str) -> dict[str, object] | None:
+    """Return the closure object if WordPress.org closed the plugin, else None.
+
+    Real shapes (api.wordpress.org, 2026-12): closed plugin ->
+    {"error":"closed","name":..,"slug":..,"description":..,"closed":true,
+     "closed_date":"2016-11-21","reason":"security-issue","reason_text":"Security Issue"};
+    unknown slug (premium/private) -> {"error":"Plugin not found."} (HTTP 404); open -> plugin object.
+    """
+    params = {"action": "plugin_information", "request[slug]": slug}
+    async with client.stream("GET", _WPORG_API, params=params) as r:
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        body = b""
+        async for chunk in r.aiter_bytes():
+            body += chunk
+            if len(body) > _MAX_WPORG_BYTES:
+                raise ValueError("WordPress.org response too large")
+    data = json.loads(body)
+    return data if isinstance(data, dict) and data.get("error") == "closed" else None
+
+
 class PluginsModule(ScanModule):
+    """Plugin detection (passive HTML, readme.txt wordlist probes).
+
+    Detected plugins are also checked against api.wordpress.org for closure (PC-PLG-003);
+    this never touches the target. Disable with module_options["plugins"]["wporg_check"] = "false".
+    """
+
     name = "plugins"
     depends_on = ["fingerprint"]
 
@@ -134,6 +170,7 @@ class PluginsModule(ScanModule):
         self, ctx: ScanContext, found: dict[str, str | None], active: set[str], tally: Tally,
     ) -> None:
         tally.done()
+        closed = await self._check_closed(ctx, list(found))
         meta = await load_meta(ctx, self._store, "plugins", list(found))
         for slug, version in found.items():
             latest, updated = meta.get(slug, ("", ""))
@@ -166,3 +203,41 @@ class PluginsModule(ScanModule):
                     references=[], cvss_score=None, module=self.name,
                     component=slug, component_type="plugin", installed_version=version,
                 ))
+
+        for slug, info in closed.items():
+            reason = str(info.get("reason_text") or info.get("reason") or "")
+            closed_date = str(info.get("closed_date") or "")
+            version = found[slug]
+            ctx.add_finding(Finding(
+                id="PC-PLG-003", remediation_id="REM-PLG-003",
+                title=f"Plugin closed on WordPress.org: {slug}",
+                severity=Severity.HIGH if "security" in reason.lower() else Severity.MEDIUM,
+                description=f"Plugin '{slug}' was closed on WordPress.org on {closed_date or 'an unknown date'}"
+                            f" (reason: {reason or 'not stated'}); it no longer receives updates.",
+                evidence={"slug": slug, "closed_date": closed_date, "reason": reason},
+                remediation="Remove the plugin or replace it with a maintained alternative.",
+                references=[], cvss_score=None, module=self.name,
+                component=slug, component_type="plugin", installed_version=version,
+            ))
+
+    async def _check_closed(self, ctx: ScanContext, slugs: list[str]) -> dict[str, dict[str, object]]:
+        opts = ctx.opts
+        if str(opts.module_options.get("plugins", {}).get("wporg_check", "true")).lower() == "false":
+            return {}
+        slugs = [s for s in slugs if _SLUG_RE.match(s)]  # slugs come from the target's HTML
+        if not slugs:
+            return {}
+        closed: dict[str, dict[str, object]] = {}
+        async with httpx.AsyncClient(timeout=opts.timeout, proxy=opts.proxy,
+                                     headers={"User-Agent": opts.user_agent}) as client:
+            async def check(slug: str) -> None:
+                try:
+                    if info := await _wporg_closed(client, slug):
+                        closed[slug] = info
+                except Exception as exc:
+                    kind = "timeout" if isinstance(exc, httpx.TimeoutException) else (
+                        "network" if isinstance(exc, httpx.TransportError) else "exception")
+                    ctx.add_error(self.name, f"wordpress.org:{slug}", f"{type(exc).__name__}: {exc}", kind)
+
+            await run_pool(slugs, opts.concurrency, check)
+        return closed

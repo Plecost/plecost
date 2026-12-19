@@ -691,6 +691,22 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "references": [],
         "remediation_id": "REM-PLG-002",
     },
+    "PC-PLG-003": {
+        "title": "Plugin closed on WordPress.org",
+        "severity": "HIGH",
+        "description": "WordPress.org closed this plugin (often for a security issue), so it no longer receives updates. Severity is MEDIUM when the closure reason is not security related.",
+        "remediation": "Remove the plugin or replace it with a maintained alternative.",
+        "references": [],
+        "remediation_id": "REM-PLG-003",
+    },
+    "PC-THM-003": {
+        "title": "Theme appears abandoned",
+        "severity": "MEDIUM",
+        "description": "The theme has not received an update in more than two years and may contain unpatched vulnerabilities.",
+        "remediation": "Replace the theme with a maintained alternative.",
+        "references": [],
+        "remediation_id": "REM-THM-003",
+    },
 }
 
 # Dynamic IDs: one per CVE, built by modules/cves.py as PC-CVE-<cve_id> / REM-CVE-<cve_id>

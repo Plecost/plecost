@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Severity, Theme
-from plecost.modules._wordlist import Tally, is_outdated, load_meta, run_pool
+from plecost.modules._wordlist import Tally, is_abandoned, is_outdated, load_meta, run_pool
 from plecost.modules.base import ScanModule
 
 if TYPE_CHECKING:
@@ -133,7 +133,7 @@ class ThemesModule(ScanModule):
         meta = await load_meta(ctx, self._store, "themes", list(found))
         for i, (slug, version) in enumerate(found.items()):
             is_active = (slug == active_theme) or (active_theme is None and i == 0)
-            latest = meta.get(slug, ("", ""))[0]
+            latest, updated = meta.get(slug, ("", ""))
             ctx.add_theme(Theme(
                 slug=slug, version=version, latest_version=latest or None,
                 url=f"{ctx.url}/wp-content/themes/{slug}/",
@@ -148,6 +148,18 @@ class ThemesModule(ScanModule):
                     evidence={"slug": slug, "installed_version": str(version), "latest_version": latest,
                               "method": "active" if slug in active else "passive"},
                     remediation="Update the theme to the latest version.",
+                    references=[], cvss_score=None, module=self.name,
+                    component=slug, component_type="theme", installed_version=version,
+                ))
+            if is_abandoned(updated):
+                ctx.add_finding(Finding(
+                    id="PC-THM-003", remediation_id="REM-THM-003",
+                    title=f"Theme appears abandoned: {slug}",
+                    severity=Severity.MEDIUM,
+                    description=f"Theme '{slug}' has not been updated since {updated[:10]} (more than 2 years).",
+                    evidence={"slug": slug, "last_updated": updated[:10],
+                              "method": "active" if slug in active else "passive"},
+                    remediation="Replace the theme with a maintained alternative.",
                     references=[], cvss_score=None, module=self.name,
                     component=slug, component_type="theme", installed_version=version,
                 ))
