@@ -46,7 +46,7 @@ def ctx_semi() -> ScanContext:
 
 
 def _readme_200(version: str = "3.15.1") -> httpx.Response:
-    return httpx.Response(200, text=f"Stable tag: {version}\n")
+    return httpx.Response(200, text=f"=== WP eCommerce ===\nStable tag: {version}\n")
 
 
 def _dir_listing_200() -> httpx.Response:
@@ -146,7 +146,7 @@ async def test_plugin_dir_listing(ctx: ScanContext) -> None:
 async def test_uploads_dir_accessible(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(_PLUGIN_README_URL).mock(return_value=_readme_200())
-        respx.get(_UPLOADS_WPSC_URL).mock(return_value=httpx.Response(200, text="OK"))
+        respx.get(_UPLOADS_WPSC_URL).mock(return_value=httpx.Response(200, text="<title>Index of /wpsc/</title>"))
         respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
         async with PlecostHTTPClient(ctx.opts) as http:
             await WPECommerceModule().run(ctx, http)
@@ -156,7 +156,7 @@ async def test_uploads_dir_accessible(ctx: ScanContext) -> None:
 async def test_digital_downloads_exposed(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(_PLUGIN_README_URL).mock(return_value=_readme_200())
-        respx.get(_DIGITAL_URL).mock(return_value=httpx.Response(200, text="OK"))
+        respx.get(_DIGITAL_URL).mock(return_value=httpx.Response(200, text="<title>Index of /wpsc/</title>"))
         respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
         async with PlecostHTTPClient(ctx.opts) as http:
             await WPECommerceModule().run(ctx, http)

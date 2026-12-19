@@ -30,7 +30,7 @@ class DirectoryListingModule(ScanModule):
     ) -> None:
         url = ctx.url + path
         try:
-            r = await http.get(url)
+            r = await http.get(url, follow_redirects=False)
             body_lower = r.text.lower()
             if r.status_code == 200 and ("index of" in body_lower or "<title>index of" in body_lower):
                 ctx.add_finding(Finding(

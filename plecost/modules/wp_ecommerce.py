@@ -7,10 +7,11 @@ from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.i18n import t
 from plecost.models import Finding, Severity, WPECommerceInfo
+from plecost.modules._probe import is_listing, is_non_html_200
 from plecost.modules.base import ScanModule
 
+_NAME_RE = re.compile(r"wp[ -]?e-?commerce", re.IGNORECASE)
 _VERSION_RE = re.compile(r'Stable tag:\s*([\d.]+)', re.IGNORECASE)
-_DIR_LISTING_RE = re.compile(r'<title>\s*index of', re.IGNORECASE)
 _SQL_ERROR_RE = re.compile(
     r'(you have an error in your sql syntax|mysql_fetch|wpdb error|warning.*mysql)',
     re.IGNORECASE,
@@ -19,6 +20,10 @@ _INJECT_RE = re.compile(
     r'(__wakeup|unserialize\(\)|class.*evil|fatal error.*unserialized)',
     re.IGNORECASE,
 )
+
+
+# Raw PHP source or a bootstrap error from a plugin file requested outside WordPress.
+_PHP_ARTIFACT_RE = re.compile(r"<\?php|fatal error|wpsc|abspath|add_action", re.IGNORECASE)
 
 
 class WPECommerceModule(ScanModule):
@@ -35,6 +40,7 @@ class WPECommerceModule(ScanModule):
 
         # Phase 1: Fingerprint (parallel internally)
         detected, version, active_gateways = await self._fingerprint(ctx, http, checks_run)
+        detected = detected or any(p.slug == "wp-e-commerce" for p in ctx.plugins)
         if not detected:
             return
 
@@ -93,8 +99,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_readme() -> None:
             url = ctx.url + "/wp-content/plugins/wp-e-commerce/readme.txt"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if r.status_code == 200 and _VERSION_RE.search(r.text) and _NAME_RE.search(r.text[:1000]):
                     detected_flags[0] = True
                     checks_run.append("readme")
                     m = _VERSION_RE.search(r.text)
@@ -131,8 +137,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_main_php() -> None:
             url = ctx.url + "/wp-content/plugins/wp-e-commerce/wp-shopping-cart.php"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if is_non_html_200(r) and _PHP_ARTIFACT_RE.search(r.text[:2048]):
                     detected_flags[1] = True
             except Exception:
                 pass
@@ -140,7 +146,7 @@ class WPECommerceModule(ScanModule):
         async def _probe_wp_json() -> None:
             url = ctx.url + "/wp-json/"
             try:
-                r = await http.get(url)
+                r = await http.get(url, follow_redirects=False)
                 if r.status_code == 200 and "wpsc_db_version" in r.text[:4096]:
                     detected_flags[1] = True
             except Exception:
@@ -149,8 +155,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_homepage() -> None:
             url = ctx.url + "/"
             try:
-                r = await http.get(url)
-                if r.status_code == 200 and "wp-e-commerce" in r.text[:4096]:
+                r = await http.get(url, follow_redirects=False)
+                if r.status_code == 200 and "/wp-content/plugins/wp-e-commerce/" in r.text[:65536]:
                     detected_flags[1] = True
             except Exception:
                 pass
@@ -158,8 +164,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_chronopay() -> None:
             url = ctx.url + "/wp-content/plugins/wp-e-commerce/wpsc-merchants/chronopay.php"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if is_non_html_200(r):
                     if "chronopay" not in active_gateways:
                         active_gateways.append("chronopay")
                     ctx.add_finding(Finding(
@@ -199,8 +205,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_db_backup() -> None:
             url = ctx.url + "/wp-content/plugins/wp-e-commerce/wpsc-admin/db-backup.php"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if is_non_html_200(r):
                     checks_run.append("sensitive_files")
                     ctx.add_finding(Finding(
                         id="PC-WPEC-008",
@@ -220,8 +226,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_display_log() -> None:
             url = ctx.url + "/wp-content/plugins/wp-e-commerce/wpsc-admin/display-log.php"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if is_non_html_200(r):
                     ctx.add_finding(Finding(
                         id="PC-WPEC-009",
                         remediation_id="REM-WPEC-009",
@@ -254,8 +260,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_plugin_dir() -> None:
             url = ctx.url + "/wp-content/plugins/wp-e-commerce/"
             try:
-                r = await http.get(url)
-                if r.status_code == 200 and _DIR_LISTING_RE.search(r.text[:4096]):
+                r = await http.get(url, follow_redirects=False)
+                if is_listing(r):
                     ctx.add_finding(Finding(
                         id="PC-WPEC-005",
                         remediation_id="REM-WPEC-005",
@@ -274,8 +280,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_uploads_wpsc() -> None:
             url = ctx.url + "/wp-content/uploads/wpsc/"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if is_listing(r):
                     ctx.add_finding(Finding(
                         id="PC-WPEC-006",
                         remediation_id="REM-WPEC-006",
@@ -294,8 +300,8 @@ class WPECommerceModule(ScanModule):
         async def _probe_digital_downloads() -> None:
             url = ctx.url + "/wp-content/uploads/wpsc/digital/"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if is_listing(r):
                     ctx.add_finding(Finding(
                         id="PC-WPEC-007",
                         remediation_id="REM-WPEC-007",
@@ -316,8 +322,8 @@ class WPECommerceModule(ScanModule):
                 return
             url = ctx.url + "/?chronopay_return=1"
             try:
-                r = await http.get(url)
-                if r.status_code == 200 and not r.is_redirect:
+                r = await http.get(url, follow_redirects=False)
+                if is_non_html_200(r):
                     checks_run.append("chronopay_endpoint")
                     ctx.add_finding(Finding(
                         id="PC-WPEC-010",
@@ -360,7 +366,7 @@ class WPECommerceModule(ScanModule):
             return
         url = ctx.url + "/?chronopay=process"
         try:
-            r = await http.post(url, data={"order_id": "1'", "merchant_id": "test"})
+            r = await http.post(url, follow_redirects=False, data={"order_id": "1'", "merchant_id": "test"})
             checks_run.append("cve_2024_1514")
             if _SQL_ERROR_RE.search(r.text[:4096]):
                 ctx.add_finding(Finding(
@@ -394,6 +400,7 @@ class WPECommerceModule(ScanModule):
             r = await http.post(
                 url,
                 content=payload,
+                follow_redirects=False,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
             checks_run.append("cve_2026_1235")

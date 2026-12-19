@@ -39,7 +39,7 @@ def _store_api_200() -> httpx.Response:
 
 
 def _readme_200(version: str = "8.0.0") -> httpx.Response:
-    return httpx.Response(200, text=f"Stable tag: {version}\n")
+    return httpx.Response(200, text=f"=== WooCommerce ===\nStable tag: {version}\n")
 
 
 def _wp_json_with_wc() -> httpx.Response:
@@ -119,7 +119,7 @@ async def test_detect_payments_plugin(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/plugins/woocommerce-payments/readme.txt").mock(
-            return_value=httpx.Response(200, text="Stable tag: 6.0.0\n")
+            return_value=httpx.Response(200, text="=== WooCommerce ===\nStable tag: 6.0.0\n")
         )
         respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
         async with PlecostHTTPClient(ctx.opts) as http:
@@ -133,7 +133,7 @@ async def test_detect_stripe_plugin(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/plugins/woocommerce-gateway-stripe/readme.txt").mock(
-            return_value=httpx.Response(200, text="Stable tag: 7.4.1\n")
+            return_value=httpx.Response(200, text="=== WooCommerce ===\nStable tag: 7.4.1\n")
         )
         respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
         async with PlecostHTTPClient(ctx.opts) as http:
@@ -235,7 +235,9 @@ async def test_wc_uploads_accessible(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/uploads/woocommerce_uploads/").mock(
-            return_value=httpx.Response(200, text="OK")
+            return_value=httpx.Response(
+                200, text="<html><title>Index of /wp-content/uploads/woocommerce_uploads/</title></html>"
+            )
         )
         respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
         async with PlecostHTTPClient(ctx.opts) as http:
@@ -299,7 +301,7 @@ async def test_cve_28121_detected_semi_active(ctx_semi: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/plugins/woocommerce-payments/readme.txt").mock(
-            return_value=httpx.Response(200, text="Stable tag: 5.0.0\n")
+            return_value=httpx.Response(200, text="=== WooCommerce ===\nStable tag: 5.0.0\n")
         )
         respx.post(f"{BASE}/wp-json/wp/v2/users").mock(
             return_value=httpx.Response(200, json={"id": 2, "name": "admin"})
@@ -326,7 +328,7 @@ async def test_cve_28121_passive_mode_skipped(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/plugins/woocommerce-payments/readme.txt").mock(
-            return_value=httpx.Response(200, text="Stable tag: 5.0.0\n")
+            return_value=httpx.Response(200, text="=== WooCommerce ===\nStable tag: 5.0.0\n")
         )
         respx.post(f"{BASE}/wp-json/wp/v2/users").mock(
             return_value=httpx.Response(200, json={"id": 2})
@@ -341,7 +343,7 @@ async def test_cve_34000_detected_semi_active(ctx_semi: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/plugins/woocommerce-gateway-stripe/readme.txt").mock(
-            return_value=httpx.Response(200, text="Stable tag: 7.0.0\n")
+            return_value=httpx.Response(200, text="=== WooCommerce ===\nStable tag: 7.0.0\n")
         )
         respx.get(f"{BASE}/?wc-ajax=wc_stripe_payment_request_ajax&order_id=1").mock(
             return_value=httpx.Response(
@@ -358,7 +360,7 @@ async def test_cve_34000_no_pii_no_finding(ctx_semi: ScanContext) -> None:
     async with respx.mock:
         respx.get(f"{BASE}/wp-json/wc/store/v1/").mock(return_value=_store_api_200())
         respx.get(f"{BASE}/wp-content/plugins/woocommerce-gateway-stripe/readme.txt").mock(
-            return_value=httpx.Response(200, text="Stable tag: 7.0.0\n")
+            return_value=httpx.Response(200, text="=== WooCommerce ===\nStable tag: 7.0.0\n")
         )
         respx.get(f"{BASE}/?wc-ajax=wc_stripe_payment_request_ajax&order_id=1").mock(
             return_value=httpx.Response(200, json={"status": "ok", "result": "success"})

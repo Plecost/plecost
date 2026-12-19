@@ -77,7 +77,7 @@ class TimThumbModule(ScanModule):
     ) -> None:
         url = ctx.url + path
         try:
-            r = await http.get(url)
+            r = await http.get(url, follow_redirects=False)
             if r.status_code != 200:
                 return
 

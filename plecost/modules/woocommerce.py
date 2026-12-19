@@ -1,16 +1,31 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from typing import Any
 
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Severity, WooCommerceInfo
+from plecost.modules._probe import is_listing, json_body
 from plecost.modules.base import ScanModule
 
 _VERSION_RE = re.compile(r"Stable tag:\s*([\d.]+)", re.IGNORECASE)
-_DIR_LISTING_RE = re.compile(r"<title>\s*index of", re.IGNORECASE)
+
+
+def _is_user_object(text: str) -> bool:
+    # A user was created/returned: JSON object with an id (a 301 -> HTML home page never matches).
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and "id" in data
+
+
+def _is_wc_readme(text: str) -> bool:
+    # Positive signature: a real readme.txt has a Stable tag and names WooCommerce in its header.
+    return bool(_VERSION_RE.search(text)) and "woocommerce" in text[:1000].lower()
 
 
 class WooCommerceModule(ScanModule):
@@ -25,6 +40,7 @@ class WooCommerceModule(ScanModule):
         mode = wc_opts.get("mode", "passive")
 
         detected, version, active_plugins, api_namespaces = await self._fingerprint(ctx, http)
+        detected = detected or any(p.slug == "woocommerce" for p in ctx.plugins)
         if not detected:
             return
 
@@ -77,6 +93,7 @@ class WooCommerceModule(ScanModule):
                 "Restrict the WooCommerce REST API to authenticated users only.",
                 ["https://woocommerce.com/document/woocommerce-rest-api/"],
                 7.5,
+                shape="status",
             ),
             self._check_wc_logs(ctx, http),
             self._check_wc_uploads(ctx, http),
@@ -113,20 +130,17 @@ class WooCommerceModule(ScanModule):
         async def _probe_store_api() -> None:
             url = ctx.url + "/wp-json/wc/store/v1/"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                data = json_body(r)
+                ns = data.get("namespace", "") if isinstance(data, dict) else ""
+                if isinstance(ns, str) and ns.startswith("wc/"):
                     detected_flags[0] = True
                     if "core" not in active_plugins:
                         active_plugins.append("core")
-                    try:
-                        data = r.json()
-                        ns = data.get("namespace", "")
-                        if ns and ns not in api_namespaces:
-                            api_namespaces.append(ns)
-                        if "wc/store/v1" in (ns or "") and "blocks" not in active_plugins:
-                            active_plugins.append("blocks")
-                    except (ValueError, KeyError):
-                        pass
+                    if ns not in api_namespaces:
+                        api_namespaces.append(ns)
+                    if ns == "wc/store/v1" and "blocks" not in active_plugins:
+                        active_plugins.append("blocks")
                     ctx.add_finding(Finding(
                         id="PC-WC-001",
                         remediation_id="REM-WC-001",
@@ -145,8 +159,8 @@ class WooCommerceModule(ScanModule):
         async def _probe_readme() -> None:
             url = ctx.url + "/wp-content/plugins/woocommerce/readme.txt"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if r.status_code == 200 and _is_wc_readme(r.text):
                     detected_flags[1] = True
                     if "core" not in active_plugins:
                         active_plugins.append("core")
@@ -177,8 +191,8 @@ class WooCommerceModule(ScanModule):
         async def _probe_wp_json_namespaces() -> None:
             url = ctx.url + "/wp-json/"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if json_body(r) is not None:
                     try:
                         data = r.json()
                         namespaces = data.get("namespaces", [])
@@ -214,8 +228,8 @@ class WooCommerceModule(ScanModule):
         async def _probe_payments_plugin() -> None:
             url = ctx.url + "/wp-content/plugins/woocommerce-payments/readme.txt"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if r.status_code == 200 and _is_wc_readme(r.text):
                     if "payments" not in active_plugins:
                         active_plugins.append("payments")
                     ctx.add_finding(Finding(
@@ -239,8 +253,8 @@ class WooCommerceModule(ScanModule):
         async def _probe_stripe_plugin() -> None:
             url = ctx.url + "/wp-content/plugins/woocommerce-gateway-stripe/readme.txt"
             try:
-                r = await http.get(url)
-                if r.status_code == 200:
+                r = await http.get(url, follow_redirects=False)
+                if r.status_code == 200 and _is_wc_readme(r.text):
                     if "stripe-gateway" not in active_plugins:
                         active_plugins.append("stripe-gateway")
                     ctx.add_finding(Finding(
@@ -287,11 +301,14 @@ class WooCommerceModule(ScanModule):
         remediation: str,
         references: list[str],
         cvss_score: float | None,
+        shape: str = "list",
     ) -> None:
         url = ctx.url + path
         try:
-            r = await http.get(url)
-            if r.status_code == 200:
+            r = await http.get(url, follow_redirects=False)
+            data = json_body(r)
+            # Positive signature: the REST JSON shape (list of objects, or the status object).
+            if (isinstance(data, list) if shape == "list" else isinstance(data, dict) and "environment" in data):
                 ctx.add_finding(Finding(
                     id=finding_id,
                     remediation_id=rem_id,
@@ -312,8 +329,8 @@ class WooCommerceModule(ScanModule):
     async def _check_wc_logs(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         url = ctx.url + "/wp-content/uploads/wc-logs/"
         try:
-            r = await http.get(url)
-            if r.status_code == 200 and _DIR_LISTING_RE.search(r.text):
+            r = await http.get(url, follow_redirects=False)
+            if is_listing(r):
                 ctx.add_finding(Finding(
                     id="PC-WC-008",
                     remediation_id="REM-WC-008",
@@ -339,8 +356,8 @@ class WooCommerceModule(ScanModule):
     async def _check_wc_uploads(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         url = ctx.url + "/wp-content/uploads/woocommerce_uploads/"
         try:
-            r = await http.get(url)
-            if r.status_code == 200:
+            r = await http.get(url, follow_redirects=False)
+            if is_listing(r):
                 ctx.add_finding(Finding(
                     id="PC-WC-009",
                     remediation_id="REM-WC-009",
@@ -375,13 +392,11 @@ class WooCommerceModule(ScanModule):
     ) -> None:
         url = ctx.url + "/wp-json/wc/v3/system-status"
         try:
-            r = await http.get(url, auth=(consumer_key, consumer_secret))
-            if r.status_code == 200:
-                try:
-                    data: dict[str, Any] = r.json()
-                    env = data.get("environment", {})
-                except (ValueError, KeyError):
-                    env = {}
+            r = await http.get(url, auth=(consumer_key, consumer_secret), follow_redirects=False)
+            body = json_body(r)
+            if isinstance(body, dict) and "environment" in body:
+                data: dict[str, Any] = dict(body)
+                env = data.get("environment", {})
                 ctx.add_finding(Finding(
                     id="PC-WC-012",
                     remediation_id="REM-WC-012",
@@ -412,8 +427,8 @@ class WooCommerceModule(ScanModule):
     ) -> None:
         url = ctx.url + "/wp-json/wc/v3/payment-gateways"
         try:
-            r = await http.get(url, auth=(consumer_key, consumer_secret))
-            if r.status_code == 200:
+            r = await http.get(url, auth=(consumer_key, consumer_secret), follow_redirects=False)
+            if isinstance(json_body(r), list):
                 try:
                     gateways = r.json()
                     enabled = [g.get("id") for g in gateways if g.get("enabled")]
@@ -455,8 +470,9 @@ class WooCommerceModule(ScanModule):
                 url,
                 headers={"X-WCPAY-PLATFORM-CHECKOUT-USER": "1"},
                 content=b"",
+                follow_redirects=False,
             )
-            if r.status_code in (200, 201):
+            if r.status_code in (200, 201) and _is_user_object(r.text):
                 ctx.add_finding(Finding(
                     id="PC-WC-020",
                     remediation_id="REM-WC-020",
@@ -492,7 +508,7 @@ class WooCommerceModule(ScanModule):
             return
         url = ctx.url + "/?wc-ajax=wc_stripe_payment_request_ajax&order_id=1"
         try:
-            r = await http.get(url)
+            r = await http.get(url, follow_redirects=False)
             if r.status_code == 200:
                 try:
                     data = r.json()
