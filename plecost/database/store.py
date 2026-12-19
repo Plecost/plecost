@@ -5,7 +5,9 @@ import logging
 from dataclasses import dataclass
 
 from packaging.version import InvalidVersion, Version
-from sqlalchemy import desc, select
+from sqlalchemy import desc, inspect, select
+from sqlalchemy.orm import defer
+from sqlalchemy import Connection, Select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from plecost.database.models import (
@@ -44,6 +46,37 @@ class CVEStore:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession], engine: AsyncEngine | None = None) -> None:
         self._sf = session_factory
         self._engine = engine
+        # "table.column" entries absent from an old schema; scans never migrate (only update_db does)
+        self.missing_columns: set[str] = set()
+
+    async def check_schema(self) -> set[str]:
+        """Read-only: record which expected newer columns the DB lacks, so queries can degrade."""
+        if self._engine is None:
+            return set()
+        expected = {
+            "normalized_vulns": ["kev"],
+            "plugins_wordlist": ["latest_version"],
+            "themes_wordlist": ["latest_version", "active_installs"],
+        }
+
+        def _inspect(conn: Connection) -> set[str]:
+            insp = inspect(conn)
+            out: set[str] = set()
+            for table, cols in expected.items():
+                if insp.has_table(table):
+                    have = {c["name"] for c in insp.get_columns(table)}
+                    out |= {f"{table}.{c}" for c in cols if c not in have}
+            return out
+
+        async with self._engine.connect() as conn:
+            self.missing_columns = await conn.run_sync(_inspect)
+        return self.missing_columns
+
+    def _vuln_select(self) -> Select[tuple[NormalizedVuln]]:
+        stmt = select(NormalizedVuln)
+        if "normalized_vulns.kev" in self.missing_columns:
+            stmt = stmt.options(defer(NormalizedVuln.kev))
+        return stmt
 
     @classmethod
     def from_url(cls, db_url: str) -> CVEStore:
@@ -90,7 +123,7 @@ class CVEStore:
 
         async with self._sf() as session:
             result = await session.execute(
-                select(NormalizedVuln).where(
+                self._vuln_select().where(
                     NormalizedVuln.software_type == software_type,
                     NormalizedVuln.slug == slug,
                 )
@@ -99,7 +132,7 @@ class CVEStore:
 
         try:
             iv = Version(installed_version)
-        except InvalidVersion:
+        except (InvalidVersion, ValueError):
             return []
 
         return [
@@ -134,7 +167,7 @@ class CVEStore:
                 )
                 return False
             return True
-        except InvalidVersion:
+        except (InvalidVersion, ValueError):
             return False
 
     def _to_record(self, row: NormalizedVuln) -> VulnerabilityRecord:
@@ -153,7 +186,7 @@ class CVEStore:
             remediation=row.remediation,
             references=json.loads(row.references_json or "[]"),
             has_exploit=row.has_exploit,
-            kev=bool(row.kev),
+            kev=False if "normalized_vulns.kev" in self.missing_columns else bool(row.kev),
             published_at=row.published_at,
             match_confidence=row.match_confidence,
         )
@@ -177,7 +210,7 @@ class CVEStore:
             if rejected_ids:
                 conditions.append(NormalizedVuln.cve_id.not_in(rejected_ids))
 
-            result = await session.execute(select(NormalizedVuln).where(*conditions))
+            result = await session.execute(self._vuln_select().where(*conditions))
             rows = result.scalars().all()
 
         return [self._to_record(row) for row in rows]
@@ -194,7 +227,9 @@ class CVEStore:
     async def get_themes_wordlist(self, top_n: int | None = None) -> list[str]:
         """Return theme slugs ordered by popularity. If top_n is set, return only the top N."""
         async with self._sf() as session:
-            q = select(ThemesWordlist.slug).order_by(desc(ThemesWordlist.active_installs))
+            q = select(ThemesWordlist.slug)
+            if "themes_wordlist.active_installs" not in self.missing_columns:
+                q = q.order_by(desc(ThemesWordlist.active_installs))
             if top_n is not None:
                 q = q.limit(top_n)
             result = await session.execute(q)
@@ -216,8 +251,14 @@ class CVEStore:
     async def get_wordlist_meta(self, kind: str, slugs: list[str]) -> dict[str, tuple[str, str]]:
         """slug -> (latest_version, last_updated) for 'plugins' or 'themes' slugs present in the wordlist."""
         model = PluginsWordlist if kind == "plugins" else ThemesWordlist
+        if f"{model.__tablename__}.latest_version" in self.missing_columns:
+            return {}  # old schema: latest version unknown
+        out: dict[str, tuple[str, str]] = {}
         async with self._sf() as session:
-            result = await session.execute(
-                select(model.slug, model.latest_version, model.last_updated).where(model.slug.in_(slugs))
-            )
-            return {slug: (latest or "", updated or "") for slug, latest, updated in result.all()}
+            for i in range(0, len(slugs), 500):  # bound IN-list size (SQLite/PG parameter limits)
+                result = await session.execute(
+                    select(model.slug, model.latest_version, model.last_updated).where(
+                        model.slug.in_(slugs[i:i + 500]))
+                )
+                out.update({slug: (latest or "", updated or "") for slug, latest, updated in result.all()})
+        return out

@@ -15,9 +15,9 @@ from plecost.modules.base import ScanModule
 if TYPE_CHECKING:
     from plecost.database.store import CVEStore
 
-_PLUGIN_PATH_RE = re.compile(r'/wp-content/plugins/([a-z0-9_-]+)/', re.IGNORECASE)
-_VER_RE = re.compile(r'[Ss]table\s+tag:\s*([\d.]+)')
-_QVER_RE = re.compile(r'\?ver=([\d.]+)')
+_PLUGIN_PATH_RE = re.compile(r'/wp-content/plugins/([a-z0-9_-]{1,200})/', re.IGNORECASE)
+_VER_RE = re.compile(r'[Ss]table\s+tag:\s*([\d.]{1,32})')
+_QVER_RE = re.compile(r'\?ver=([\d.]{1,32})')
 # Patterns that only appear in a real WordPress plugin readme.txt
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 

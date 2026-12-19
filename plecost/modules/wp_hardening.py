@@ -42,7 +42,7 @@ class WPHardeningModule(ScanModule):
         try:
             detected = Version(ctx.wordpress_version)
             latest = Version(latest_str)
-        except InvalidVersion:
+        except (InvalidVersion, ValueError):
             return
 
         if detected < latest:

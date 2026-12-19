@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import os
+import re
 import sys
 import time
 import uuid
@@ -43,6 +44,14 @@ from plecost.modules.woocommerce import WooCommerceModule
 from plecost.modules.wp_ecommerce import WPECommerceModule
 from plecost.modules.wp_hardening import WPHardeningModule
 from plecost.modules.xmlrpc import XMLRPCModule
+
+
+_URL_CREDS_RE = re.compile(r"(://[^:/@\s]*:)[^@\s]*@")
+
+
+def _redact(text: str) -> str:
+    """Mask passwords in URLs (user:pass@host -> user:***@host) before they reach logs or results."""
+    return _URL_CREDS_RE.sub(r"\1***@", text)
 
 
 def _build_summary(findings: list[Finding]) -> ScanSummary:
@@ -114,9 +123,13 @@ class Scanner:
             modules = self._build_modules(store, plugin_wl, theme_wl)
             scheduler = Scheduler(modules, on_module_start=self._on_module_start, on_module_done=self._on_module_done)
             timed_out = False
+            deadline = asyncio.timeout(self._opts.total_timeout)
             try:
-                await asyncio.wait_for(self._scan(ctx, scheduler), self._opts.total_timeout)
+                async with deadline:
+                    await self._scan(ctx, scheduler)
             except TimeoutError:
+                if not deadline.expired():
+                    raise  # an internal timeout, not the total scan deadline
                 timed_out = True
         finally:
             if store is not None:
@@ -155,30 +168,30 @@ class Scanner:
         store = None
         try:
             store = CVEStore.from_url(db_url)
-            if db_url.startswith("sqlite") and store._engine is not None:
-                # Old local DBs lack newer columns (kev): add them best-effort so queries do not fail.
-                from plecost.database.update import _apply_sqlite_migrations
-                try:
-                    async with store._engine.begin() as conn:
-                        await _apply_sqlite_migrations(conn)
-                except Exception:
-                    pass  # read-only DB: findings fall back to the module error path
+            await store.check_schema()  # read-only: scans never migrate a shared DB
             plugin_top_n = opts.plugin_wordlist_size if opts.plugin_wordlist_size is not None else (None if opts.deep else 150)
             theme_top_n = opts.theme_wordlist_size if opts.theme_wordlist_size is not None else (None if opts.deep else 50)
             plugin_wl = await store.get_plugins_wordlist(top_n=plugin_top_n)
             theme_wl = await store.get_themes_wordlist(top_n=theme_top_n)
             db_date = await store.get_db_date()
         except Exception as e:
+            err = _redact(str(e))
             print(
-                f"[plecost] Warning: CVE database unavailable ({e}). "
+                f"[plecost] Warning: CVE database unavailable ({err}). "
                 "Run 'plecost update-db' to download it.",
                 file=sys.stderr,
             )
             if store is not None:
                 await store.dispose()
-            return None, "unavailable", None, str(e), [], []
+            return None, "unavailable", None, err, [], []
         status = "ok" if plugin_wl else "empty"
-        return store, status, db_date, None if plugin_wl else "CVE database has no plugin data", plugin_wl, theme_wl
+        hints = [] if plugin_wl else ["CVE database has no plugin data"]
+        if store.missing_columns:
+            hints.append(
+                f"CVE database schema is outdated (missing {', '.join(sorted(store.missing_columns))}); "
+                "run 'plecost update-db'"
+            )
+        return store, status, db_date, "; ".join(hints) or None, plugin_wl, theme_wl
 
     def _build_modules(self, store: CVEStore | None, plugin_wl: list[str], theme_wl: list[str]) -> list[ScanModule]:
         modules: list[ScanModule] = [

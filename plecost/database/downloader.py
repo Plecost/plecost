@@ -31,6 +31,36 @@ _MAX_RETRIES = 3
 
 _GITHUB_HOSTNAMES = frozenset({"raw.githubusercontent.com", "github.com"})
 _GITHUB_DOMAIN_SUFFIX = ".github.com"
+# Release downloads redirect github.com -> release-assets.githubusercontent.com (older: objects.*)
+_GITHUB_CONTENT_SUFFIX = ".githubusercontent.com"
+
+MAX_INDEX_BYTES = 5 * 1024 * 1024
+MAX_PATCH_BYTES = 50 * 1024 * 1024
+MAX_FULL_BYTES = 150 * 1024 * 1024  # real full.json is ~31 MB; ~5x headroom
+_MAX_SMALL_BYTES = 1024 * 1024  # checksums and other tiny files
+
+
+def _is_allowed_url(url: str) -> bool:
+    """https only, and only GitHub hosts: applies to every request and every redirect hop."""
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    return parsed.scheme == "https" and (
+        host in _GITHUB_HOSTNAMES
+        or host.endswith(_GITHUB_DOMAIN_SUFFIX)
+        or host.endswith(_GITHUB_CONTENT_SUFFIX)
+    )
+
+
+async def _guard_request(request: httpx.Request) -> None:
+    if not _is_allowed_url(str(request.url)):
+        raise ValueError(f"Refusing to fetch non-GitHub or non-https URL: {request.url.host}")
+
+
+def _client(timeout: float, token: str | None, url: str) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=timeout, follow_redirects=True, headers=_make_headers(token, url),
+        event_hooks={"request": [_guard_request]},
+    )
 
 
 def _sha256_file(path: Path) -> str:
@@ -45,13 +75,25 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-async def _fetch_bytes(client: httpx.AsyncClient, url: str) -> bytes:
+def _check_declared_size(resp: httpx.Response, max_bytes: int) -> None:
+    declared = resp.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > max_bytes:
+        raise ValueError(f"Download too large: {declared} bytes > limit {max_bytes}")
+
+
+async def _fetch_bytes(client: httpx.AsyncClient, url: str, max_bytes: int = _MAX_SMALL_BYTES) -> bytes:
     last_exc: httpx.HTTPStatusError | None = None
     for attempt in range(_MAX_RETRIES + 1):
         try:
-            r = await client.get(url)
-            r.raise_for_status()
-            return r.content
+            async with client.stream("GET", url) as r:
+                r.raise_for_status()
+                _check_declared_size(r, max_bytes)
+                buf = bytearray()
+                async for chunk in r.aiter_bytes(chunk_size=65536):
+                    buf += chunk
+                    if len(buf) > max_bytes:
+                        raise ValueError(f"Download exceeded size limit of {max_bytes} bytes")
+                return bytes(buf)
         except httpx.HTTPStatusError as exc:
             last_exc = exc
             if exc.response.status_code not in _RETRY_STATUS_CODES or attempt >= _MAX_RETRIES:
@@ -61,18 +103,26 @@ async def _fetch_bytes(client: httpx.AsyncClient, url: str) -> bytes:
     raise last_exc or RuntimeError(f"no attempts made for {url}")
 
 
-async def _stream_to_file(client: httpx.AsyncClient, url: str, dest: Path) -> None:
+async def _stream_to_file(client: httpx.AsyncClient, url: str, dest: Path, max_bytes: int) -> None:
     async with client.stream("GET", url) as resp:
         resp.raise_for_status()
-        with open(dest, "wb") as f:
-            async for chunk in resp.aiter_bytes(chunk_size=65536):
-                f.write(chunk)
+        _check_declared_size(resp, max_bytes)
+        received = 0
+        try:
+            with open(dest, "wb") as f:
+                async for chunk in resp.aiter_bytes(chunk_size=65536):
+                    received += len(chunk)
+                    if received > max_bytes:
+                        raise ValueError(f"Download exceeded size limit of {max_bytes} bytes")
+                    f.write(chunk)
+        except ValueError:
+            dest.unlink(missing_ok=True)
+            raise
 
 
 async def fetch_remote_index_checksum(token: str | None = None) -> str:
     """Fetch only the checksum of the remote index (cheap, ~64 bytes)."""
-    headers = _make_headers(token, INDEX_CHECKSUM_URL)
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=headers) as client:
+    async with _client(30, token, INDEX_CHECKSUM_URL) as client:
         data = await _fetch_bytes(client, INDEX_CHECKSUM_URL)
     return data.decode().strip()
 
@@ -80,15 +130,13 @@ async def fetch_remote_index_checksum(token: str | None = None) -> str:
 async def fetch_index(token: str | None = None) -> PatchIndex:
     """Download and return the full index.json, verifying its SHA256 checksum."""
     # Fetch checksum with a separate client to avoid shared connection state
-    checksum_headers = _make_headers(token, INDEX_CHECKSUM_URL)
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=checksum_headers) as ck_client:
+    async with _client(30, token, INDEX_CHECKSUM_URL) as ck_client:
         checksum_data = await _fetch_bytes(ck_client, INDEX_CHECKSUM_URL)
     expected_sha256 = checksum_data.decode().strip().split()[0]
 
     # Fetch index.json with its own client
-    headers = _make_headers(token, INDEX_URL)
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers=headers) as client:
-        data = await _fetch_bytes(client, INDEX_URL)
+    async with _client(30, token, INDEX_URL) as client:
+        data = await _fetch_bytes(client, INDEX_URL, MAX_INDEX_BYTES)
 
     # Verify integrity
     actual = _sha256_bytes(data)
@@ -108,14 +156,13 @@ async def download_full_json(dest: Path, token: str | None = None) -> None:
     where a new GitHub release is published between the checksum fetch and the
     file download.
     """
-    headers = _make_headers(token, FULL_JSON_URL)
     last_exc: Exception | None = None
     for attempt in range(_MAX_RETRIES):
-        async with httpx.AsyncClient(timeout=300, follow_redirects=True, headers=headers) as client:
+        async with _client(300, token, FULL_JSON_URL) as client:
             # Fetch checksum and file in the same client session per attempt
             checksum_data = await _fetch_bytes(client, FULL_CHECKSUM_URL)
             expected_sha256 = checksum_data.decode().strip().split()[0]
-            await _stream_to_file(client, FULL_JSON_URL, dest)
+            await _stream_to_file(client, FULL_JSON_URL, dest, MAX_FULL_BYTES)
 
         actual = _sha256_file(dest)
         if actual == expected_sha256:
@@ -132,9 +179,10 @@ async def download_full_json(dest: Path, token: str | None = None) -> None:
 
 async def download_patch(url: str, expected_sha256: str, token: str | None = None) -> Patch:
     """Download a single daily patch JSON and verify its SHA256. Returns parsed JSON."""
-    headers = _make_headers(token, url)
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers=headers) as client:
-        data = await _fetch_bytes(client, url)
+    if not _is_allowed_url(url):  # index-provided URLs are untrusted
+        raise ValueError(f"Refusing patch URL outside https GitHub hosts: {urlparse(url).hostname}")
+    async with _client(60, token, url) as client:
+        data = await _fetch_bytes(client, url, MAX_PATCH_BYTES)
 
     actual = _sha256_bytes(data)
     if actual != expected_sha256:
@@ -170,14 +218,13 @@ def _make_headers(token: str | None, url: str = "") -> dict[str, str]:
 
 async def download_magecart_domains(token: str | None = None) -> MagecartPatch:
     """Download magecart-domains.json and verify its SHA256. Returns parsed JSON."""
-    headers = _make_headers(token, MAGECART_DOMAINS_URL)
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers=headers) as client:
+    async with _client(60, token, MAGECART_DOMAINS_URL) as client:
         # Fetch checksum first
         checksum_data = await _fetch_bytes(client, MAGECART_DOMAINS_CHECKSUM_URL)
         expected_sha256 = checksum_data.decode().strip().split()[0]
 
         # Fetch JSON
-        data = await _fetch_bytes(client, MAGECART_DOMAINS_URL)
+        data = await _fetch_bytes(client, MAGECART_DOMAINS_URL, MAX_PATCH_BYTES)
 
     actual = _sha256_bytes(data)
     if actual != expected_sha256:

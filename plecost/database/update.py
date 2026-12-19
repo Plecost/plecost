@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import httpx
 from sqlalchemy import delete, func, select, update
 from sqlalchemy import CursorResult, Result
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from plecost.database.downloader import (
     download_full_json,
@@ -36,7 +36,7 @@ from plecost.database.patch_types import Patch
 from plecost.exceptions import DatabaseLockedError, DatabaseUpdateError
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
+    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
 logger = logging.getLogger(__name__)
 
@@ -99,23 +99,43 @@ async def _acquire_lease(sf: async_sessionmaker[AsyncSession]) -> str:
     """Take the update lease atomically; return its expiry token. Short transactions only."""
     now = datetime.now(UTC)
     expiry = _ts(now + LOCK_TTL)
-    async with sf() as session:
-        session.add(DbMetadata(key=LOCK_KEY, value=expiry))
-        try:
+    try:
+        async with sf() as session:
+            session.add(DbMetadata(key=LOCK_KEY, value=expiry))
+            try:
+                await session.commit()
+                return expiry
+            except IntegrityError:
+                await session.rollback()
+        async with sf() as session:
+            res = await session.execute(
+                update(DbMetadata)
+                .where(DbMetadata.key == LOCK_KEY, DbMetadata.value < _ts(now))
+                .values(value=expiry)
+            )
             await session.commit()
-            return expiry
-        except IntegrityError:
-            await session.rollback()
+            if _rowcount(res) != 1:
+                raise DatabaseLockedError("Another update is in progress (update lease is held).")
+    except OperationalError as exc:
+        if "locked" in str(exc).lower():  # SQLite: another writer holds the file
+            raise DatabaseLockedError("Database is locked by another writer; try again shortly.") from exc
+        raise
+    return expiry
+
+
+async def _refresh_lease(sf: async_sessionmaker[AsyncSession], expiry: str) -> str:
+    """Extend our own lease; raises DatabaseLockedError if it was lost (expired and taken over)."""
+    new_expiry = _ts(datetime.now(UTC) + LOCK_TTL)
     async with sf() as session:
         res = await session.execute(
             update(DbMetadata)
-            .where(DbMetadata.key == LOCK_KEY, DbMetadata.value < _ts(now))
-            .values(value=expiry)
+            .where(DbMetadata.key == LOCK_KEY, DbMetadata.value == expiry)
+            .values(value=new_expiry)
         )
         await session.commit()
         if _rowcount(res) != 1:
-            raise DatabaseLockedError("Another update is in progress (update lease is held).")
-    return expiry
+            raise DatabaseLockedError("The update lease was lost (expired and taken by another updater).")
+    return new_expiry
 
 
 def _rowcount(res: Result[tuple[object, ...]]) -> int:
@@ -140,10 +160,24 @@ _KEV_COLUMN = ("normalized_vulns", "kev", "BOOLEAN DEFAULT FALSE")
 
 
 async def _apply_pg_migrations(conn: AsyncConnection) -> None:
-    """Add columns missing on existing PostgreSQL tables (create_all never alters)."""
+    """Add columns missing on existing PostgreSQL tables (create_all never alters).
+
+    Checks information_schema first so the ACCESS EXCLUSIVE lock of ALTER TABLE is only
+    taken when a column is really missing, and never waits more than 5 s for it.
+    """
     from sqlalchemy import text
 
-    for table, column, definition in [*_LATEST_VERSION_COLUMNS, _KEV_COLUMN]:
+    wanted = [*_LATEST_VERSION_COLUMNS, _KEV_COLUMN]
+    rows = await conn.execute(text(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name IN ('plugins_wordlist','themes_wordlist','normalized_vulns')"
+    ))
+    have = {(r[0], r[1]) for r in rows.fetchall()}
+    missing = [(t, c, d) for t, c, d in wanted if (t, c) not in have]
+    if not missing:
+        return
+    await conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+    for table, column, definition in missing:
         await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}"))
 
 
@@ -289,21 +323,13 @@ async def _clean_low_confidence_records(sf: async_sessionmaker[AsyncSession]) ->
             select(PluginsWordlist.slug)
             .union(select(ThemesWordlist.slug))
         )
-        # Count before delete (rowcount from async delete is not reliably typed)
-        count_result = await session.execute(
-            select(NormalizedVuln).where(
-                NormalizedVuln.match_confidence == 0.5,
-                NormalizedVuln.slug.notin_(known_slugs_q),
-            )
-        )
-        to_delete = count_result.scalars().all()
-        deleted = len(to_delete)
-        await session.execute(
+        res = await session.execute(
             delete(NormalizedVuln).where(
                 NormalizedVuln.match_confidence == 0.5,
                 NormalizedVuln.slug.notin_(known_slugs_q),
             )
         )
+        deleted = max(_rowcount(res), 0)
         await session.commit()
         return deleted
 
@@ -346,6 +372,37 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
 
 
 
+class _Lease:
+    """The held update lease; refresh() extends it so long updates never lose it mid-way."""
+
+    def __init__(self, sf: async_sessionmaker[AsyncSession], expiry: str) -> None:
+        self._sf, self.expiry = sf, expiry
+
+    async def refresh(self) -> None:
+        self.expiry = await _refresh_lease(self._sf, self.expiry)
+
+
+async def _create_schema(engine: AsyncEngine) -> None:
+    """create_all; two updaters on an empty DB can race on CREATE TABLE, so retry once."""
+    for attempt in (0, 1):
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            return
+        except (ProgrammingError, IntegrityError, OperationalError):
+            if attempt:
+                raise
+            logger.info("Schema creation raced with another updater; retrying once.")
+
+
+async def _safe_release(sf: async_sessionmaker[AsyncSession], expiry: str) -> None:
+    """Release the lease without ever masking the exception that is propagating."""
+    try:
+        await _release_lease(sf, expiry)
+    except Exception as exc:
+        logger.warning("Could not release the update lease (it will expire on its own): %s", exc)
+
+
 async def update_db(
     db_url: str | None = None,
     github_token: str | None = None,
@@ -366,37 +423,37 @@ async def update_db(
     result = UpdateResult(kind, False, False, 0, 0, 0, None, None, _plecost_version())
     try:
         try:
-            async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.create_all)
-                if kind == "sqlite":
-                    await _apply_sqlite_migrations(conn)
-                else:
-                    await _apply_pg_migrations(conn)
+            await _create_schema(engine)
         except Exception as exc:
             raise DatabaseUpdateError(f"Cannot initialise the database schema: {exc}") from exc
         sf = make_session_factory(engine)
 
-        lease = await _acquire_lease(sf)
+        lease = _Lease(sf, await _acquire_lease(sf))
         try:
-            await _run_update(sf, token, force_full, result)
+            try:
+                async with engine.begin() as conn:  # DDL only under the lease
+                    if kind == "sqlite":
+                        await _apply_sqlite_migrations(conn)
+                    else:
+                        await _apply_pg_migrations(conn)
+            except Exception as exc:
+                raise DatabaseUpdateError(f"Cannot migrate the database schema: {exc}") from exc
+            await _run_update(sf, token, force_full, result, lease)
         except DatabaseUpdateError:
             raise
         except Exception as exc:
             raise DatabaseUpdateError(f"Database update failed: {exc}") from exc
         finally:
-            await _release_lease(sf, lease)
+            await _safe_release(sf, lease.expiry)
     finally:
         await engine.dispose()
     return result
 
 
 async def _run_update(
-    sf: async_sessionmaker[AsyncSession], token: str | None, force_full: bool, result: UpdateResult
+    sf: async_sessionmaker[AsyncSession], token: str | None, force_full: bool, result: UpdateResult,
+    lease: _Lease,
 ) -> None:
-    cleaned = await _clean_low_confidence_records(sf)
-    if cleaned > 0:
-        logger.info("Cleaned %d low-confidence records from previous pipeline.", cleaned)
-
     try:
         remote_checksum = await fetch_remote_index_checksum(token)
     except httpx.HTTPStatusError as e:
@@ -423,8 +480,12 @@ async def _run_update(
             tmp_path = Path(tmp.name)
         try:
             await download_full_json(tmp_path, token)
-            patch_data: Patch = json.loads(tmp_path.read_text(encoding="utf-8"))
+            await lease.refresh()
+            with open(tmp_path, encoding="utf-8") as fh:  # text + dict only, no extra bytes copy
+                patch_data: Patch = json.load(fh)
             upserted, deleted = await apply_patch(patch_data, sf)
+            del patch_data
+            await lease.refresh()
         finally:
             tmp_path.unlink(missing_ok=True)
         result.full_loaded = True
@@ -438,12 +499,18 @@ async def _run_update(
     last_patch_date = await get_last_patch_date(sf) or "0000-00-00"
     missing = [p for p in patch_list if isinstance(p, dict) and str(p.get("date", "")) > last_patch_date]
     for info in sorted(missing, key=lambda x: str(x.get("date", ""))):
+        await lease.refresh()
         patch_data = await download_patch(str(info["url"]), str(info["sha256"]), token)
         upserted, deleted = await apply_patch(patch_data, sf)
         result.patches_applied += 1
         result.upserted += upserted
         result.deleted += deleted
         logger.info("Patch %s: %d upserted, %d removed", info["date"], upserted, deleted)
+
+    # Only after every download verified and applied: never delete data on a failed fetch
+    cleaned = await _clean_low_confidence_records(sf)
+    if cleaned > 0:
+        logger.info("Cleaned %d low-confidence records from previous pipeline.", cleaned)
 
     upserted_c, deleted_c = await apply_local_corrections(sf)
     if upserted_c or deleted_c:

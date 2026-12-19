@@ -188,132 +188,48 @@ async def test_two_savepoints_for_two_full_batches(
 # ---------------------------------------------------------------------------
 
 
-async def test_flush_failure_logs_warning(
-    sf: async_sessionmaker[AsyncSession],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """AC-2: when flush() raises inside a savepoint, a WARNING is logged."""
-    records = [_make_record(i) for i in range(UPSERT_BATCH_SIZE)]
-
-    original_flush = AsyncSession.flush
-    flush_call_count = 0
-
-    async def failing_flush(self: AsyncSession, objects: Any = None) -> None:
-        nonlocal flush_call_count
-        flush_call_count += 1
-        raise Exception("simulated DB constraint violation")
-
-    with caplog.at_level(logging.WARNING, logger="plecost.database.patch_applier"):
-        async with sf() as session:
-            with patch.object(AsyncSession, "flush", failing_flush):
-                await _apply_upserts(session, records)
-
-    warning_msgs = [r.message for r in caplog.records if r.levelno == logging.WARNING]
-    assert any("batch rolled back" in m.lower() for m in warning_msgs), (
-        f"Expected a WARNING about 'batch rolled back', got: {warning_msgs}"
-    )
-
-
-async def test_flush_failure_count_excludes_failed_batch(
+async def test_flush_failure_aborts_apply_patch_and_keeps_date(
     sf: async_sessionmaker[AsyncSession],
 ) -> None:
-    """AC-3: count returned by _apply_upserts excludes the records of a failed batch."""
-    records = [_make_record(i) for i in range(UPSERT_BATCH_SIZE)]
+    """A failing batch flush raises out of apply_patch; nothing is committed, date not advanced."""
+    from plecost.database.patch_applier import get_last_patch_date
 
-    original_flush = AsyncSession.flush
+    patch_data = _make_patch([_make_record(i) for i in range(UPSERT_BATCH_SIZE)])
 
     async def always_fails(self: AsyncSession, objects: Any = None) -> None:
-        raise Exception("mock flush failure")
-
-    async with sf() as session:
-        with patch.object(AsyncSession, "flush", always_fails):
-            count = await _apply_upserts(session, records)
-
-    # Exactly UPSERT_BATCH_SIZE records were staged, but the whole batch failed
-    assert count == 0, (
-        f"Expected count=0 when the only batch fails, got {count}"
-    )
-
-
-async def test_flush_failure_count_partial(
-    sf: async_sessionmaker[AsyncSession],
-) -> None:
-    """AC-3: when only the first of two batches fails, count equals UPSERT_BATCH_SIZE."""
-    records = [_make_record(i) for i in range(UPSERT_BATCH_SIZE * 2)]
-
-    original_flush = AsyncSession.flush
-    flush_call_count = 0
-
-    async def first_fails(self: AsyncSession, objects: Any = None) -> None:
-        nonlocal flush_call_count
-        flush_call_count += 1
-        if flush_call_count == 1:
-            raise Exception("first batch failure")
-        await original_flush(self, objects)
-
-    async with sf() as session:
-        with patch.object(AsyncSession, "flush", first_fails):
-            count = await _apply_upserts(session, records)
-        await session.commit()
-
-    # First batch (UPSERT_BATCH_SIZE) rolled back; second batch succeeded
-    assert count == UPSERT_BATCH_SIZE, (
-        f"Expected count={UPSERT_BATCH_SIZE} (one batch failed, one succeeded), got {count}"
-    )
-
-
-async def test_flush_failure_middle_batch_count(
-    sf: async_sessionmaker[AsyncSession],
-) -> None:
-    """AC-3: when the middle of three batches fails, count equals 2 × UPSERT_BATCH_SIZE."""
-    records = [_make_record(i) for i in range(UPSERT_BATCH_SIZE * 3)]
-
-    original_flush = AsyncSession.flush
-    flush_call_count = 0
-
-    async def middle_fails(self: AsyncSession, objects: Any = None) -> None:
-        nonlocal flush_call_count
-        flush_call_count += 1
-        if flush_call_count == 2:
-            raise Exception("middle batch failure")
-        await original_flush(self, objects)
-
-    async with sf() as session:
-        with patch.object(AsyncSession, "flush", middle_fails):
-            count = await _apply_upserts(session, records)
-        await session.commit()
-
-    # Batches 1 and 3 OK, batch 2 failed
-    assert count == UPSERT_BATCH_SIZE * 2, (
-        f"Expected count={UPSERT_BATCH_SIZE * 2} (two batches ok, one failed), got {count}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# AC-4: apply_patch commits only if at least 1 record was processed (or upserts empty)
-# ---------------------------------------------------------------------------
-
-
-async def test_no_commit_when_all_batches_fail(
-    sf: async_sessionmaker[AsyncSession],
-) -> None:
-    """AC-4: when ALL batch flushes fail, apply_patch returns upserted=0 and no rows are written."""
-    records = [_make_record(i) for i in range(UPSERT_BATCH_SIZE)]
-    patch_data = _make_patch(records)
-
-    async def always_fails(self: AsyncSession, objects: Any = None) -> None:
-        raise Exception("persistent DB error")
+        raise RuntimeError("persistent DB error")
 
     with patch.object(AsyncSession, "flush", always_fails):
-        upserted, deleted = await apply_patch(patch_data, sf)
+        with pytest.raises(RuntimeError):
+            await apply_patch(patch_data, sf)
 
-    assert upserted == 0, f"Expected 0 upserted when all batches fail, got {upserted}"
-
-    # DB must be empty
+    assert await get_last_patch_date(sf) is None
     async with sf() as session:
-        result = await session.execute(select(NormalizedVuln))
-        rows = result.scalars().all()
-    assert len(rows) == 0, f"DB must be empty when all batches failed, got {len(rows)} rows"
+        assert len((await session.execute(select(NormalizedVuln))).scalars().all()) == 0
+    # rerun without the failure succeeds
+    upserted, _ = await apply_patch(patch_data, sf)
+    assert upserted == UPSERT_BATCH_SIZE
+    assert await get_last_patch_date(sf) == "2026-05-24"
+
+
+async def test_flush_failure_logs_error_and_raises(
+    sf: async_sessionmaker[AsyncSession], caplog: pytest.LogCaptureFixture,
+) -> None:
+    records = [_make_record(i) for i in range(UPSERT_BATCH_SIZE)]
+
+    async def failing_flush(self: AsyncSession, objects: Any = None) -> None:
+        raise RuntimeError("simulated DB constraint violation")
+
+    with caplog.at_level(logging.ERROR, logger="plecost.database.patch_applier"):
+        async with sf() as session:
+            with patch.object(AsyncSession, "flush", failing_flush):
+                with pytest.raises(RuntimeError):
+                    await _apply_upserts(session, records)
+    assert any("aborting patch" in r.message for r in caplog.records)
+
+
+# AC-4: apply_patch commits only if at least 1 record was processed (or upserts empty)
+# ---------------------------------------------------------------------------
 
 
 async def test_commit_occurs_for_empty_upserts(

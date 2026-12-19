@@ -12,9 +12,9 @@ from plecost.modules.base import ScanModule
 if TYPE_CHECKING:
     from plecost.database.store import CVEStore
 
-_THEME_PATH_RE = re.compile(r'/wp-content/themes/([a-z0-9_-]+)/', re.IGNORECASE)
-_CSS_VER_RE = re.compile(r'Version:\s*([\d.]+)', re.IGNORECASE)
-_QVER_RE = re.compile(r'\?ver=([\d.]+)')
+_THEME_PATH_RE = re.compile(r'/wp-content/themes/([a-z0-9_-]{1,200})/', re.IGNORECASE)
+_CSS_VER_RE = re.compile(r'Version:\s*([\d.]{1,32})', re.IGNORECASE)
+_QVER_RE = re.compile(r'\?ver=([\d.]{1,32})')
 # Patterns that only appear in a real WordPress theme style.css
 _STYLE_VALID_RE = re.compile(r'(Theme\s+Name:|Version:|Author:|Text\s+Domain:)', re.IGNORECASE)
 

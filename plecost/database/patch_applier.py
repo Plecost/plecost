@@ -161,7 +161,6 @@ async def _apply_upserts(session: AsyncSession, upserts: list[PatchRecord]) -> i
     deduped_records = list(deduped.values())
 
     count = 0
-    failed = 0
     for record in deduped_records:
         # AC-1: remove from rejected_cves before reinserting into normalized_vulns
         await session.execute(
@@ -186,23 +185,15 @@ async def _apply_upserts(session: AsyncSession, upserts: list[PatchRecord]) -> i
         # Flush every UPSERT_BATCH_SIZE to avoid holding too many objects in memory
         if count % UPSERT_BATCH_SIZE == 0:
             logger.debug("Flushed batch at %d records", count)
-            # AC-1/AC-2: protect each periodic flush with a SAVEPOINT so a
-            # constraint violation or data-truncation error only rolls back
-            # the current batch, not the entire session.
-            async with session.begin_nested() as sp:
+            # A failed flush must abort the whole patch: swallowing it would lose CVEs
+            # while last_patch_date advances, so the next run would never retry them.
+            async with session.begin_nested():
                 try:
                     await session.flush()
-                except Exception as exc:
-                    await sp.rollback()
-                    # AC-3: subtract the records that were lost in this batch
-                    failed += UPSERT_BATCH_SIZE
-                    logger.warning(
-                        "Batch flush failed at %d records: %s — batch rolled back, continuing",
-                        count,
-                        exc,
-                    )
-    # AC-3: return only the count of records that were successfully staged
-    return count - failed
+                except Exception:
+                    logger.error("Batch flush failed at %d records — aborting patch", count)
+                    raise
+    return count
 
 
 async def _apply_deletes(

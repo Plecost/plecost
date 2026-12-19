@@ -57,14 +57,15 @@ async def load_meta(ctx: ScanContext, store: CVEStore | None, kind: str, slugs: 
         return {}
     try:
         return await store.get_wordlist_meta(kind, slugs)
-    except Exception:
+    except Exception as exc:
+        ctx.add_error("wordlist", kind, f"{type(exc).__name__}: {exc}", "exception")
         return {}
 
 
 def is_outdated(installed: str | None, latest: str | None) -> bool:
     try:
         return bool(installed and latest and Version(installed) < Version(latest))
-    except InvalidVersion:
+    except (InvalidVersion, ValueError):  # ValueError: int digit limit on huge versions
         return False
 
 
