@@ -252,9 +252,7 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
         for page in range(1, _MAX_PAGES + 1):
             url = api_url_template.format(page=page, per_page=_PER_PAGE)
             try:
-                resp = await client.get(url, timeout=30.0)
-                resp.raise_for_status()
-                data = resp.json()
+                data = json.loads(await _download_capped(url, _JSON_MAX_BYTES))
             except Exception:
                 # Partial failure: stop fetching more pages but keep what we have
                 break
@@ -369,10 +367,7 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     )
     try:
-        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-            resp = await client.get(_KEV_URL)
-            resp.raise_for_status()
-            data = resp.json()
+        data = json.loads(await _download_capped(_KEV_URL, _JSON_MAX_BYTES))
         kev_ids: set[str] = {v["cveID"] for v in data.get("vulnerabilities", []) if v.get("cveID")}
         if not kev_ids:
             logger.info("CISA KEV: empty catalog, nothing to mark.")
@@ -395,6 +390,7 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
 
 EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
 _EPSS_MAX_BYTES = 10 * 1024 * 1024
+_JSON_MAX_BYTES = 10 * 1024 * 1024  # KEV catalog and one wordpress.org page are ~1 MB
 _EPSS_MAX_LINES = 1_000_000
 _EPSS_MAX_LINE_BYTES = 512
 
@@ -408,7 +404,7 @@ async def _download_capped(url: str, max_bytes: int) -> bytes:
             async for chunk in resp.aiter_raw():
                 buf += chunk
                 if len(buf) > max_bytes:
-                    raise ValueError(f"EPSS download exceeds {max_bytes} bytes")
+                    raise ValueError(f"download exceeds {max_bytes} bytes")
     return bytes(buf)
 
 
@@ -572,6 +568,17 @@ def _check_index_freshness(index: PatchIndex, stored: str | None, allow_unsigned
     generated = _parse_generated_at(raw)
     if stored is not None and generated < _parse_generated_at(stored):
         raise DatabaseUpdateError("remote index is older than the one already applied")
+    _warn_if_stale(raw)
+
+
+def _warn_if_stale(raw: object) -> None:
+    """Warn when the signed generated_at is older than 7 days (index.checksum is unsigned, so this also runs when up to date)."""
+    if raw is None:
+        return
+    try:
+        generated = _parse_generated_at(raw)
+    except DatabaseUpdateError:
+        return
     if datetime.now(UTC) - generated > _INDEX_MAX_AGE:
         logger.warning("The remote CVE index was generated more than 7 days ago (%s); it may be stale.", raw)
 
@@ -607,6 +614,7 @@ async def _run_update(
     await _sync_wp_latest_version(sf)  # cheap; refreshed even when the CVE data is current
     if await _get_metadata(sf, "index_checksum") == remote_checksum and not force_full:
         logger.info("CVE database is already up to date.")
+        _warn_if_stale(await _get_metadata(sf, "index_generated_at"))
         return
 
     index = await fetch_index(token, allow_unsigned)

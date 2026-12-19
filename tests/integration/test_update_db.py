@@ -286,3 +286,29 @@ async def test_update_db_rollback_guard_compares_datetimes_not_strings(db_url, r
                               generated_at="2026-12-20T03:17:41Z")
     mock_index_routes(respx_mock, same_instant)
     await update_db(db_url, force_full=True)
+
+
+@respx.mock(assert_all_called=False)
+async def test_up_to_date_path_still_warns_when_stored_index_is_stale(db_url, respx_mock, caplog):
+    """index.checksum is unsigned: an attacker keeping it unchanged must not silence the staleness warning."""
+    _mock_github(respx_mock)
+    old = make_index(FULL, [{"date": "2026-01-02", "url": PATCH_URL, "sha256": _sha(PATCH)}],
+                     generated_at="2020-01-01T00:00:00Z")
+    mock_index_routes(respx_mock, old)
+    await update_db(db_url)
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        again = await update_db(db_url)
+    assert again.updated is False
+    assert "may be stale" in caplog.text and "2020-01-01" in caplog.text
+
+
+@respx.mock(assert_all_called=False)
+async def test_kev_response_over_the_cap_is_refused(db_url, respx_mock, monkeypatch, caplog):
+    from plecost.database import update as upd
+
+    monkeypatch.setattr(upd, "_JSON_MAX_BYTES", 10)
+    _mock_github(respx_mock)
+    with caplog.at_level("WARNING"):
+        await update_db(db_url)
+    assert "CISA KEV sync failed" in caplog.text and "download exceeds" in caplog.text
