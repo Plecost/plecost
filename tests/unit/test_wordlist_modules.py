@@ -13,6 +13,7 @@ from plecost.database.models import Base, PluginsWordlist
 from plecost.database.store import CVEStore
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
+from plecost.modules.supply_chain import compromised_slugs
 from plecost.models import ScanOptions
 from plecost.modules._wordlist import MAX_ERRORS_PER_MODULE, is_abandoned, is_outdated
 from plecost.modules.plugins import PluginsModule
@@ -52,6 +53,8 @@ async def test_network_error_is_failure_not_install(mod_cls, path):
         respx.get(f"https://example.com/wp-content/{path.format('boom')}").mock(side_effect=httpx.ConnectError("x"))
         respx.get(f"https://example.com/wp-content/{path.format('timeout')}").mock(side_effect=httpx.ReadTimeout("t"))
         respx.get(f"https://example.com/wp-content/{path.format('gone')}").mock(return_value=httpx.Response(404))
+        for slug in compromised_slugs():  # premium oracle probes (plugins only) are not under test here
+            respx.route(url__regex=rf".*/plugins/{slug}/.*").mock(return_value=httpx.Response(404))
         async with PlecostHTTPClient(ctx.opts) as http:
             await mod_cls(wordlist=["boom", "timeout", "gone"]).run(ctx, http)
     assert (ctx.plugins or ctx.themes) == []
@@ -122,3 +125,72 @@ async def test_sqlite_migration_adds_latest_version(tmp_path):
         assert "latest_version" in cols
     finally:
         await engine.dispose()
+
+
+async def _passive_versions(mod_cls, html: str, wp_version: str | None = None) -> dict[str, str | None]:
+    ctx = _ctx(passive_only=True, **{"module_options": {"plugins": {"wporg_check": "false"}}})
+    ctx.wordpress_version = wp_version
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=html))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await mod_cls().run(ctx, http)
+    return {x.slug: x.version for x in ctx.plugins + ctx.themes}
+
+
+def _tag(kind: str, slug: str, query: str = "") -> str:
+    return f'<link href="/wp-content/{kind}/{slug}/a.css{query}">'
+
+
+@pytest.mark.parametrize("mod_cls,kind", [(PluginsModule, "plugins"), (ThemesModule, "themes")])
+@pytest.mark.parametrize(("html_ver", "wp", "expected"), [
+    ("?ver=1a2b3c", None, None),        # hash cache-buster: no leading digits
+    ("?ver=123456789", None, None),     # long numeric hash
+    ("?ver=6.6", "6.6", None),          # WordPress default for unversioned assets
+    ("?ver=5.3.1", "6.6", "5.3.1"),     # real version
+    ("?ver=5.3.1.7", None, "5.3.1.7"),
+])
+async def test_passive_qver_rules(mod_cls, kind, html_ver, wp, expected):
+    got = await _passive_versions(mod_cls, _tag(kind, "foo", html_ver), wp)
+    assert got == {"foo": expected}
+
+
+@pytest.mark.parametrize("mod_cls,kind", [(PluginsModule, "plugins"), (ThemesModule, "themes")])
+async def test_passive_qver_equal_to_wp_includes_asset_version_dropped(mod_cls, kind):
+    html = '<script src="/wp-includes/js/jquery.js?ver=6.4.2"></script>' + _tag(kind, "foo", "?ver=6.4.2")
+    assert await _passive_versions(mod_cls, html, None) == {"foo": None}
+
+
+@pytest.mark.parametrize("mod_cls,kind", [(PluginsModule, "plugins"), (ThemesModule, "themes")])
+async def test_qver_taken_only_from_the_same_url(mod_cls, kind):
+    html = _tag(kind, "first") + _tag(kind, "second", "?ver=9.9")
+    assert await _passive_versions(mod_cls, html) == {"first": None, "second": "9.9"}
+
+
+async def test_premium_slug_never_versioned_from_qver():
+    slug = compromised_slugs()[0]
+    assert await _passive_versions(PluginsModule, _tag("plugins", slug, "?ver=3.5.1.35")) == {slug: None}
+
+
+async def test_html_slugs_capped_at_200_readme_probes():
+    ctx = _ctx(**{"module_options": {"plugins": {"wporg_check": "false"}}})
+    html = "".join(_tag("plugins", f"s{i}") for i in range(10_000))
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=html))
+        route = respx.route(url__regex=r".*/s\d+/readme\.txt").mock(return_value=httpx.Response(404))
+        respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await PluginsModule().run(ctx, http)
+    assert route.call_count <= 200 and len(ctx.plugins) == 200
+    assert any("beyond the cap" in e.error for e in ctx.errors)
+
+
+async def test_wporg_calls_capped_and_errors_bounded():
+    ctx = _ctx(passive_only=True)
+    html = "".join(_tag("plugins", f"s{i}") for i in range(300))
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=html))
+        api = respx.get("https://api.wordpress.org/plugins/info/1.2/").mock(side_effect=httpx.ConnectError("x"))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await PluginsModule().run(ctx, http)
+    assert api.call_count <= 100
+    assert sum(1 for e in ctx.errors if e.target.startswith("wordpress.org")) <= 11  # 10 + the cap notice

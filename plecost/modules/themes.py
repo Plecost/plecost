@@ -8,13 +8,16 @@ from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Severity, Theme
 from plecost.modules._wordlist import Tally, is_abandoned, is_outdated, load_meta, run_pool
 from plecost.modules.base import ScanModule
+from plecost.modules.fingerprint import _ASSET_VER_RE
 
 if TYPE_CHECKING:
     from plecost.database.store import CVEStore
 
-_THEME_PATH_RE = re.compile(r'/wp-content/themes/([a-z0-9_-]{1,200})/', re.IGNORECASE)
+# The whole URL token, so a ?ver= is only ever taken from the URL of the theme itself.
+_THEME_PATH_RE = re.compile(r'/wp-content/themes/([a-z0-9_-]{1,200})/[^"\'\s<>]*', re.IGNORECASE)
 _CSS_VER_RE = re.compile(r'Version:\s*([\d.]{1,32})', re.IGNORECASE)
-_QVER_RE = re.compile(r'\?ver=([\d.]{1,32})')
+# Dotted numeric versions only: a hash cache-buster such as ?ver=1a2b3c must not yield "1".
+_QVER_RE = re.compile(r'\?ver=(\d{1,6}(?:\.\d{1,6}){0,4})(?![\w.])')
 # Patterns that only appear in a real WordPress theme style.css
 _STYLE_VALID_RE = re.compile(r'(Theme\s+Name:|Version:|Author:|Text\s+Domain:)', re.IGNORECASE)
 
@@ -38,11 +41,12 @@ class ThemesModule(ScanModule):
         tally = Tally(ctx, self.name)
         try:
             r = await http.get(ctx.url + "/")
+            # ?ver= equal to the core version is WordPress's default for unversioned assets
+            core_ver = ctx.wordpress_version or (am.group(1) if (am := _ASSET_VER_RE.search(r.text)) else None)
             for m in _THEME_PATH_RE.finditer(r.text):
                 slug = m.group(1)
-                surrounding = r.text[max(0, m.start()-5):m.end()+200]
-                ver_m = _QVER_RE.search(surrounding)
-                ver = ver_m.group(1) if ver_m else None
+                ver_m = _QVER_RE.search(m.group(0))
+                ver = ver_m.group(1) if ver_m and ver_m.group(1) != core_ver else None
                 # Keep the best version seen: don't overwrite a known version with None
                 if slug not in found or (ver and found[slug] is None):
                     found[slug] = ver

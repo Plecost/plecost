@@ -1,29 +1,34 @@
 {
-  "_comment": "Plugin releases distributed with a backdoor in a documented supply-chain compromise. Only entries confirmed by a primary or vendor source. 'versions' are exact; 'ranges' are inclusive [min, max].",
+  "_comment": "Plugin releases distributed with a backdoor in a documented supply-chain compromise. Only entries confirmed by a vendor or primary incident write-up (see tools/research/supply-chain-verification-2026-12.md). 'slug' is the installed directory under wp-content/plugins/. 'versions' are exact; 'ranges' are inclusive [min, max]. 'oracle' is the public file whose content shows the installed version. 'certainty': all_copies (default, CRITICAL) or some_copies (HIGH, needs 'condition').",
   "entries": [
     {
       "slug": "nextend-smart-slider3-pro",
       "versions": ["3.5.1.35"],
       "ranges": [],
-      "incident": "Smart Slider 3 Pro 3.5.1.35 update backdoored (supply chain), live about 6 hours; fixed in 3.5.1.36",
+      "incident": "Smart Slider 3 Pro 3.5.1.35 update backdoored through the vendor update server (supply chain), live about 6 hours; fixed in 3.5.1.36. The free smart-slider-3 on WordPress.org is not affected",
       "date": "2026-04-07",
-      "source": "https://patchstack.com/articles/critical-supply-chain-compromise-in-smart-slider-3-pro-full-malware-analysis/"
+      "source": "https://patchstack.com/articles/critical-supply-chain-compromise-in-smart-slider-3-pro-full-malware-analysis/",
+      "accessed": "2026-12-19",
+      "references": [
+        "https://smartslider.helpscoutdocs.com/article/2144-wordpress-security-advisory-smart-slider-3-pro-3-5-1-35-compromise",
+        "https://wordpress.org/support/topic/smart-slider-3-pro-update/"
+      ],
+      "oracle": {"file": "readme.txt", "regex": "Stable\\s+tag:\\s*(\\d+(?:\\.\\d+){1,4})"}
     },
     {
       "slug": "gravityforms",
       "versions": ["2.9.11.1", "2.9.12"],
       "ranges": [],
-      "incident": "Gravity Forms manual-download ZIPs backdoored (typosquat C2 gravityapi.org)",
+      "incident": "Gravity Forms manual-download packages 2.9.11.1 and 2.9.12 backdoored (C2 gravityapi.org)",
       "date": "2025-07-10",
-      "source": "https://www.rfxn.com/research/wordpress-supply-chain-attacks"
-    },
-    {
-      "slug": "buddyboss-platform",
-      "versions": ["2.20.3"],
-      "ranges": [],
-      "incident": "BuddyBoss Platform 2.20.3 trojanised (credential harvest and reverse shell)",
-      "date": "2026-03-17",
-      "source": "https://www.rfxn.com/research/wordpress-supply-chain-attacks"
+      "source": "https://www.gravityforms.com/blog/security-incident-gravity-forms-malware-compromise-notice-2025-07-11/",
+      "accessed": "2026-12-19",
+      "references": [
+        "https://patchstack.com/articles/critical-malware-found-in-gravityforms-official-plugin-site/"
+      ],
+      "certainty": "some_copies",
+      "condition": "Only manual downloads of 2.9.11.1 (July 9-10, 2025) and 2.9.12 (July 10, 2025), and composer installs of 2.9.11.1, were backdoored; the same version installed through the WordPress auto-update was clean. Check wp-content/plugins/gravityforms/common.php for the update_entry_detail function and gravityapi.org.",
+      "oracle": {"file": "change_log.txt", "regex": "^###\\s+(\\d+(?:\\.\\d+){1,4})\\s*\\|"}
     }
   ]
 }

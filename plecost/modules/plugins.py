@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import TYPE_CHECKING
@@ -11,13 +12,20 @@ from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Finding, Plugin, Severity
 from plecost.modules._wordlist import Tally, is_abandoned, is_outdated, load_meta, run_pool
 from plecost.modules.base import ScanModule
+from plecost.modules.fingerprint import _ASSET_VER_RE
+from plecost.modules.supply_chain import compromised_slugs, oracle_probes
 
 if TYPE_CHECKING:
     from plecost.database.store import CVEStore
 
-_PLUGIN_PATH_RE = re.compile(r'/wp-content/plugins/([a-z0-9_-]{1,200})/', re.IGNORECASE)
+# The whole URL token, so a ?ver= is only ever taken from the URL of the plugin itself.
+_PLUGIN_PATH_RE = re.compile(r'/wp-content/plugins/([a-z0-9_-]{1,200})/[^"\'\s<>]*', re.IGNORECASE)
 _VER_RE = re.compile(r'[Ss]table\s+tag:\s*([\d.]{1,32})')
-_QVER_RE = re.compile(r'\?ver=([\d.]{1,32})')
+# Dotted numeric versions only: a hash cache-buster such as ?ver=1a2b3c must not yield "1".
+_QVER_RE = re.compile(r'\?ver=(\d{1,6}(?:\.\d{1,6}){0,4})(?![\w.])')
+_MAX_HTML_SLUGS = 200  # the target controls its HTML
+_MAX_WPORG_CHECKS = 100  # and must not make us hammer api.wordpress.org
+_MAX_WPORG_ERRORS = 10
 # Patterns that only appear in a real WordPress plugin readme.txt
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 
@@ -75,15 +83,25 @@ class PluginsModule(ScanModule):
         tally = Tally(ctx, self.name)
         try:
             r = await http.get(ctx.url + "/")
+            # ?ver= equal to the core version is WordPress's default for unversioned assets
+            core_ver = ctx.wordpress_version or (am.group(1) if (am := _ASSET_VER_RE.search(r.text)) else None)
+            premium = set(compromised_slugs())  # version only from their oracle file, never from ?ver=
+            ignored = 0
             for m in _PLUGIN_PATH_RE.finditer(r.text):
                 slug = m.group(1)
-                # Try to get version from ?ver= near this path
-                surrounding = r.text[max(0, m.start()-5):m.end()+200]
-                ver_m = _QVER_RE.search(surrounding)
+                if slug not in found and len(found) >= _MAX_HTML_SLUGS:
+                    ignored += 1
+                    continue
+                ver_m = _QVER_RE.search(m.group(0))
                 ver = ver_m.group(1) if ver_m else None
+                if ver == core_ver or slug in premium:
+                    ver = None
                 # Keep the best version seen: don't overwrite a known version with None
                 if slug not in found or (ver and found[slug] is None):
                     found[slug] = ver
+            if ignored:
+                ctx.add_error(self.name, ctx.url + "/", f"{ignored} plugin paths beyond the cap of "
+                              f"{_MAX_HTML_SLUGS} ignored", "exception")
         except Exception as exc:
             tally.fail(ctx.url + "/", exc)
 
@@ -166,6 +184,21 @@ class PluginsModule(ScanModule):
 
             await run_pool(no_version, ctx.opts.concurrency, fetch_passive_version)
 
+        # Premium plugins with a known supply-chain incident are not in the wordlist: read the
+        # public file that exposes their version (readme.txt or a changelog), a handful of GETs.
+        async def probe_oracle(probe: tuple[str, str, re.Pattern[str]]) -> None:
+            slug, file, rx = probe
+            url = f"{ctx.url}/wp-content/plugins/{slug}/{file}"
+            try:
+                r = await http.get(url)
+                if r.status_code == 200 and (m := rx.search(r.text[:20000])):
+                    found[slug] = m.group(1)
+                    active.add(slug)
+            except Exception as exc:
+                tally.fail(url, exc)
+
+        await asyncio.gather(*(probe_oracle(p) for p in oracle_probes()))  # a handful, not a wordlist
+
         await self._finish(ctx, found, active, tally)
 
     async def _finish(
@@ -233,13 +266,22 @@ class PluginsModule(ScanModule):
         slugs = [s for s in slugs if _SLUG_RE.match(s)]  # slugs come from the target's HTML
         if not slugs:
             return {}
+        if len(slugs) > _MAX_WPORG_CHECKS:
+            ctx.add_error(self.name, "wordpress.org", f"{len(slugs) - _MAX_WPORG_CHECKS} slugs beyond the cap of "
+                          f"{_MAX_WPORG_CHECKS} not checked against WordPress.org", "exception")
+            slugs = slugs[:_MAX_WPORG_CHECKS]
+        failed = 0
         statuses: dict[str, tuple[str, dict[str, object]]] = {}
         async with httpx.AsyncClient(timeout=opts.timeout, proxy=opts.proxy,
                                      headers={"User-Agent": opts.user_agent}) as client:
             async def check(slug: str) -> None:
+                nonlocal failed
                 try:
                     statuses[slug] = await _wporg_status(client, slug)
                 except Exception as exc:
+                    failed += 1
+                    if failed > _MAX_WPORG_ERRORS:
+                        return  # counted, not stored
                     kind = "timeout" if isinstance(exc, httpx.TimeoutException) else (
                         "network" if isinstance(exc, httpx.TransportError) else "exception")
                     ctx.add_error(self.name, f"wordpress.org:{slug}", f"{type(exc).__name__}: {exc}", kind)
