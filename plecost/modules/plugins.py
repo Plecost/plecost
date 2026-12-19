@@ -31,6 +31,7 @@ _MAX_WPORG_CHECKS = 100  # and must not make us hammer api.wordpress.org
 _MAX_WPORG_ERRORS = 10
 # Patterns that only appear in a real WordPress plugin readme.txt
 _README_NAMES = ("readme.txt", "README.txt", "Readme.txt")  # Linux is case-sensitive and some plugins ship another case
+_REDIRECTS = (301, 302, 303, 307, 308)
 _CONTROL_SLUGS = 3  # passively seen plugins whose directory proves the server answers directories honestly
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 
@@ -181,18 +182,31 @@ class PluginsModule(ScanModule):
         plugins_url = f"{ctx.url}/wp-content/plugins"
 
         # Directory-first: an absent plugin directory answers 404, a present one 200 (index.php) or 403
-        # (no index): one request per absent slug instead of three readme probes. Only trusted when a random
-        # slug directory is 404 AND (when the HTML already showed plugins) one of those directories is not.
-        # Otherwise (soft-404 / catch-all / WAF / a server that 404s every directory) fall back to readme probes.
+        # (no index): one request per absent slug instead of three readme probes. Plain-permalink / rewrite
+        # WordPress answers every absent directory with the same 200 homepage (measured on WP 6.6 and 7.2); there
+        # a present directory is any 403 or a 200 that differs from that baseline, which needs two random
+        # directories to agree. Only trusted when (when the HTML already showed plugins) one of them is a hit.
+        # Otherwise (WAF / unstable catch-all / a server that 404s every directory) fall back to readme probes.
         # shortcut: a site that 404s directories and shows no plugin in its HTML is not detected; accept it.
         dir_mode = False
+        dir_baseline: tuple[int, bytes] | None = None  # (status, body) every absent directory returns, None on 404
+
+        def dir_hit(r: httpx.Response) -> bool:
+            return r.status_code in (200, 403) and (r.status_code, r.content) != dir_baseline
+
         try:
-            dir_mode = (await http.get(f"{plugins_url}/__plecost_probe__/", follow_redirects=False)).status_code == 404
+            d0 = await http.get(f"{plugins_url}/__plecost_probe__/", follow_redirects=False)
+            if d0.status_code == 404:
+                dir_mode = True
+            elif d0.status_code in (200, 403):
+                d1 = await http.get(f"{plugins_url}/__plecost_probe_2__/", follow_redirects=False)
+                if (d1.status_code, d1.content) == (d0.status_code, d0.content):
+                    dir_mode, dir_baseline = True, (d0.status_code, d0.content)
             control = [s for s in found if _SLUG_RE.match(s)][:_CONTROL_SLUGS]
             if dir_mode and control:
                 dir_mode = False
                 for s in control:
-                    if (await http.get(f"{plugins_url}/{s}/", follow_redirects=False)).status_code in (200, 403):
+                    if dir_hit(await http.get(f"{plugins_url}/{s}/", follow_redirects=False)):
                         dir_mode = True
                         break
         except Exception as exc:
@@ -203,35 +217,52 @@ class PluginsModule(ScanModule):
         # block or WordPress routing through index.php). In those cases we validate response content instead.
         baseline_is_404 = True
         baseline_is_soft_200 = False  # server returns 200 for non-existent paths
+        baseline_redirects = False  # a missing readme.txt is redirected to "<path>/" (plain permalinks)
         if not dir_mode:
             try:
-                probe = await http.get(f"{plugins_url}/__plecost_probe__/readme.txt")
+                probe_url = f"{plugins_url}/__plecost_probe__/readme.txt"
+                probe = await http.get(probe_url, follow_redirects=False)
+                if probe.status_code in _REDIRECTS:
+                    if (target := _same_site_redirect(probe_url, probe.headers.get("location"))) is None:
+                        baseline_redirects = True  # a miss: nothing to follow
+                    else:
+                        probe = await http.get(target)
                 baseline_is_404 = probe.status_code == 404
-                if not baseline_is_404 and probe.status_code == 200:
+                if baseline_redirects or (not baseline_is_404 and probe.status_code == 200):
                     # Server returns 200 for everything (e.g. WordPress routing to index.php).
                     # A real readme.txt must pass content validation; fake ones won't.
                     baseline_is_soft_200 = True
+                    baseline_is_404 = False
             except Exception as exc:
                 tally.fail(f"{plugins_url}/__plecost_probe__/readme.txt", exc)
+
+        # In catch-all directory mode a missing readme.txt is the 200 homepage too: validate content.
+        validate_content = baseline_is_soft_200 or (dir_baseline is not None and dir_baseline[0] == 200)
 
         total = len(self._wordlist)
 
         def is_hit(r: httpx.Response) -> bool:
-            if baseline_is_soft_200:
+            if validate_content:
                 # Server returns 200 for everything; only trust a real readme.txt
                 return r.status_code == 200 and bool(_README_VALID_RE.search(r.text[:2000]))
             return r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
 
-        async def probe_readme(slug: str) -> httpx.Response | None:
-            """First readme answer that is a hit, trying each case variant (extra requests only on misses)."""
+        async def probe_readme(slug: str, known: bool = True) -> httpx.Response | None:
+            """First readme answer that is a hit, trying each case variant (extra requests only on misses).
+
+            known=False (fallback scan of a wordlist slug): when the server redirects a missing readme.txt like
+            it did for a random slug, the variants would redirect the same way, so stop after the first one.
+            """
             for name in _README_NAMES:
                 url = f"{plugins_url}/{slug}/{name}"
                 r = await http.get(url, follow_redirects=False)
-                if r.status_code in (301, 302, 303, 307, 308):
+                if r.status_code in _REDIRECTS:
                     # A plain-permalink WordPress redirects every miss to "<path>/" then to the homepage:
                     # that chain is a miss. Any other same-host redirect (http->https, www) is followed once.
                     target = _same_site_redirect(url, r.headers.get("location"))
                     if target is None:
+                        if baseline_redirects and not known:
+                            return None
                         continue
                     r = await http.get(target, follow_redirects=False)
                 if is_hit(r):
@@ -242,11 +273,10 @@ class PluginsModule(ScanModule):
             url = f"{plugins_url}/{slug}/" if dir_mode else f"{plugins_url}/{slug}/readme.txt"
             try:
                 if dir_mode:
-                    d = await http.get(url, follow_redirects=False)
-                    r = await probe_readme(slug) if d.status_code in (200, 403) else None
-                    exists = d.status_code in (200, 403)
+                    exists = dir_hit(await http.get(url, follow_redirects=False))
+                    r = await probe_readme(slug) if exists else None
                 else:
-                    r = await probe_readme(slug)
+                    r = await probe_readme(slug, known=False)
                     exists = r is not None
                 if exists:
                     active.add(slug)
