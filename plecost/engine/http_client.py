@@ -6,11 +6,13 @@ import random
 import socket
 import urllib.request
 import zlib
+from urllib.parse import urlsplit
 from collections.abc import Iterable
 from typing import Any
 
 import httpcore
 import httpx
+from aiolimiter import AsyncLimiter
 
 from plecost.models import ScanOptions
 
@@ -28,6 +30,19 @@ MAX_BLOCKED_HOSTS = 50
 
 class BlockedDestinationError(httpx.TransportError):
     """The target resolves to a non-public address and allow_private_networks is False."""
+
+
+class OutOfScopeError(BlockedDestinationError):
+    """A direct request to a host outside --scope."""
+
+
+def _norm_host(host: str) -> str:
+    """Lowercase, no trailing dot, IDNA (punycode) form: the one spelling scope checks compare."""
+    h = host.strip().rstrip(".").lower()
+    try:
+        return h.encode("idna").decode("ascii")
+    except UnicodeError:
+        return h
 
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
@@ -163,6 +178,71 @@ class PlecostHTTPClient:
             follow_redirects=False,  # redirects are followed in _request, capped and guarded
         )
         self.blocked: dict[str, str] = {}  # host -> url of the first refused request (read by the scheduler)
+        self.out_of_scope: dict[str, str] = {}  # host -> url of the first request refused by --scope
+        # Request shaping. User headers go only to the target host or --scope hosts; Host, SNI and
+        # Cookie only to the target host itself (cookies: subdomains do NOT get them).
+        self._target = _norm_host(httpx.URL(opts.url).host)
+        self._scope = [_norm_host(h) for h in opts.scope]
+        self._user_headers: dict[str, str] = {}
+        self._vhost: str | None = None
+        self._cookie: str | None = None
+        for name, value in opts.headers.items():
+            low = name.lower()
+            if low == "host":
+                self._vhost = value
+            elif low == "cookie":
+                self._cookie = value
+            else:
+                self._user_headers[low] = value
+        vhost_name = urlsplit("//" + self._vhost).hostname if self._vhost else None
+        self._sni = vhost_name if vhost_name and not _is_ip(vhost_name) else None
+        self._limiter = AsyncLimiter(1, 1 / opts.rate_limit) if opts.rate_limit else None
+
+    def _in_scope(self, host: str) -> bool:
+        """Scope entries: exact host, or a leading '*.' wildcard (subdomains only, not the apex)."""
+        for entry in self._scope:
+            if entry.startswith("*."):
+                if host.endswith(entry[1:]) and len(host) > len(entry) - 1:
+                    return True
+            elif host == entry:
+                return True
+        return False
+
+    def _allowed(self, host: str) -> bool:
+        return not self._scope or host == self._target or self._in_scope(host)
+
+    def _shape(self, request: httpx.Request, skip: set[str]) -> None:
+        """Apply (target/scope hop) or strip (any other host) the user's headers, Host, SNI, cookie.
+
+        httpx copies headers and extensions to the next redirect hop and only drops
+        Authorization itself, so every hop is shaped here.
+        """
+        host = _norm_host(request.url.host)
+        is_target = host == self._target
+        trusted = is_target or (bool(self._scope) and self._in_scope(host))
+        for name, value in self._user_headers.items():
+            if name in skip:
+                continue
+            if trusted:
+                request.headers[name] = value
+            elif request.headers.get(name) == value:
+                default = self._client.headers.get(name)
+                if default is None:
+                    request.headers.pop(name, None)
+                else:
+                    request.headers[name] = default
+        if self._cookie is not None and "cookie" not in skip:
+            if is_target:
+                request.headers["cookie"] = self._cookie
+            elif request.headers.get("cookie") == self._cookie:
+                request.headers.pop("cookie", None)
+        if is_target:
+            if self._vhost is not None:
+                request.headers["host"] = self._vhost
+                if self._sni is not None:
+                    request.extensions["sni_hostname"] = self._sni
+        else:
+            request.extensions.pop("sni_hostname", None)
 
     async def _stealth_delay(self) -> None:
         if self._opts.stealth:
@@ -223,10 +303,18 @@ class PlecostHTTPClient:
         """
         await self._stealth_delay()
         cap = self._opts.max_response_bytes
-        follow = kwargs.pop("follow_redirects", True)
+        follow = kwargs.pop("follow_redirects", self._opts.follow_redirects)
         send_kwargs = {"auth": kwargs.pop("auth")} if "auth" in kwargs else {}
+        skip = {str(k).lower() for k in (kwargs.get("headers") or {})}  # per-request headers win
         request = self._client.build_request(method, url, **kwargs)
         for _ in range(MAX_REDIRECTS + 1):
+            host = _norm_host(request.url.host)
+            if not self._allowed(host):  # only reachable on the first hop: redirects are checked below
+                self.out_of_scope.setdefault(host, str(request.url))
+                raise OutOfScopeError(f"host {host} is outside --scope", request=request)
+            self._shape(request, skip)
+            if self._limiter is not None:
+                await self._limiter.acquire()
             await self._guard(request)
             try:
                 r = await self._client.send(request, stream=True, follow_redirects=False, **send_kwargs)
@@ -235,9 +323,14 @@ class PlecostHTTPClient:
                 raise
             nxt = r.next_request
             if follow and nxt is not None:
-                await r.aclose()  # redirect body is never read
-                request = nxt
-                continue
+                nxt_host = _norm_host(nxt.url.host)
+                if self._allowed(nxt_host):
+                    await r.aclose()  # redirect body is never read
+                    request = nxt
+                    continue
+                # Not followed: the 3xx is returned and the host recorded for the scheduler.
+                if len(self.out_of_scope) < MAX_BLOCKED_HOSTS:
+                    self.out_of_scope.setdefault(nxt_host, str(nxt.url))
             try:
                 if cap is None:
                     await r.aread()

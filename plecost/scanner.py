@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 from plecost.exceptions import DatabaseNotFoundError
 from plecost.engine.context import ScanContext
-from plecost.engine.http_client import BlockedDestinationError, PlecostHTTPClient
+from plecost.engine.http_client import BlockedDestinationError, OutOfScopeError, PlecostHTTPClient
 from plecost.engine.scheduler import Scheduler
 from plecost.models import Finding, ScanOptions, ScanResult, ScanSummary, Severity
 from plecost.modules.auth import AuthModule
@@ -265,6 +265,13 @@ class Scanner:
                     module="pre-flight",
                 ))
                 return True
+            if http.out_of_scope:  # the root redirected outside --scope: nothing worth scanning
+                host, url = next(iter(http.out_of_scope.items()))
+                ctx.add_error("pre-flight", url, f"{host} is outside --scope: the target redirected there and was not followed", "out_of_scope")
+                return True
+        except OutOfScopeError as e:
+            ctx.add_error("pre-flight", ctx.url, str(e), "out_of_scope")
+            return True
         except BlockedDestinationError as e:
             # Not an HTTP 403: ctx.blocked stays False; returning True only skips the scheduler.
             ctx.add_error("pre-flight", ctx.url, str(e), "blocked")
@@ -272,6 +279,25 @@ class Scanner:
         except (_httpx.ConnectError, _httpx.TransportError) as e:
             err = str(e).lower()
             if any(kw in err for kw in ("ssl", "tls", "certificate")):
+                if self._opts.credentials or self._opts.headers:
+                    # Never replay credentials, cookies or custom headers over an unverified connection.
+                    msg = (
+                        f"The certificate of {ctx.url} could not be verified ({e}). Because credentials, "
+                        "cookies or custom headers are set, Plecost did not retry without verification."
+                    )
+                    ctx.add_error("pre-flight", ctx.url, msg, "network")
+                    ctx.add_finding(Finding(
+                        id="PC-PRE-002", remediation_id="REM-PRE-002",
+                        title="SSL certificate verification failed - scan not retried",
+                        severity=Severity.INFO,
+                        description=msg,
+                        evidence={"url": ctx.url + "/", "error": str(e)},
+                        remediation="Pass --no-verify-ssl explicitly if you accept sending them unverified.",
+                        references=[],
+                        cvss_score=None,
+                        module="pre-flight",
+                    ))
+                    return True
                 ctx._ssl_verify_failed = True
                 ctx.add_finding(Finding(
                     id="PC-PRE-002", remediation_id="REM-PRE-002",

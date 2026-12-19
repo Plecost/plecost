@@ -80,5 +80,7 @@ class Scheduler:
             await asyncio.gather(*[run_module(m) for m in active.values()])
         finally:
             # modules swallow request errors, so surface SSRF refusals explicitly
+            for host, url in http.out_of_scope.items():
+                ctx.add_error("http", url, f"OutOfScope: {host} is outside --scope and was not requested", "out_of_scope")
             for host, url in http.blocked.items():
                 ctx.add_error("http", url, f"BlockedDestinationError: destination {host} is not a public address", "blocked")
