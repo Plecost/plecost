@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-import asyncio
 import re
+from typing import TYPE_CHECKING
 
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
 from plecost.models import Plugin
+from plecost.modules._wordlist import Tally, is_abandoned, is_outdated, load_meta, run_pool
 from plecost.modules.base import ScanModule
+
+if TYPE_CHECKING:
+    from plecost.database.store import CVEStore
 
 _PLUGIN_PATH_RE = re.compile(r'/wp-content/plugins/([a-z0-9_-]+)/', re.IGNORECASE)
 _VER_RE = re.compile(r'[Ss]table\s+tag:\s*([\d.]+)')
@@ -19,8 +23,9 @@ class PluginsModule(ScanModule):
     name = "plugins"
     depends_on = ["fingerprint"]
 
-    def __init__(self, wordlist: list[str] | None = None) -> None:
+    def __init__(self, wordlist: list[str] | None = None, store: CVEStore | None = None) -> None:
         self._wordlist = wordlist or []
+        self._store = store
 
     async def run(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         if not ctx.is_wordpress and not ctx.opts.force:
@@ -28,6 +33,7 @@ class PluginsModule(ScanModule):
 
         # Passive: scan homepage for plugin paths
         found: dict[str, str | None] = {}  # slug -> version
+        tally = Tally(ctx, self.name)
         try:
             r = await http.get(ctx.url + "/")
             for m in _PLUGIN_PATH_RE.finditer(r.text):
@@ -39,8 +45,8 @@ class PluginsModule(ScanModule):
                 # Keep the best version seen: don't overwrite a known version with None
                 if slug not in found or (ver and found[slug] is None):
                     found[slug] = ver
-        except Exception:
-            pass
+        except Exception as exc:
+            tally.fail(ctx.url + "/", exc)
 
         # Active: brute-force wordlist
         # First probe a nonexistent slug to establish the 404 baseline.
@@ -48,6 +54,9 @@ class PluginsModule(ScanModule):
         # routing through index.php). In those cases we validate response content instead.
         baseline_is_404 = True
         baseline_is_soft_200 = False  # server returns 200 for non-existent paths
+        if ctx.opts.passive_only:
+            await self._finish(ctx, found, tally)
+            return
         try:
             probe = await http.get(f"{ctx.url}/wp-content/plugins/__plecost_probe__/readme.txt")
             baseline_is_404 = probe.status_code == 404
@@ -55,77 +64,76 @@ class PluginsModule(ScanModule):
                 # Server returns 200 for everything (e.g. WordPress routing to index.php).
                 # A real readme.txt must pass content validation; fake ones won't.
                 baseline_is_soft_200 = True
-        except Exception:
-            pass
+        except Exception as exc:
+            tally.fail(f"{ctx.url}/wp-content/plugins/__plecost_probe__/readme.txt", exc)
 
-        sem = asyncio.Semaphore(ctx.opts.concurrency)
         total = len(self._wordlist)
-        checked = 0
 
         async def check_plugin(slug: str) -> None:
-            nonlocal checked
-            async with sem:
-                url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
-                try:
-                    r = await http.get(url)
-                    if baseline_is_soft_200:
-                        # Server returns 200 for everything; only trust a real readme.txt
-                        exists = r.status_code == 200 and bool(_README_VALID_RE.search(r.text[:2000]))
-                    else:
-                        exists = r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
-                    if exists:
-                        ver = None
-                        if r.status_code == 200 and (m := _VER_RE.search(r.text)):
-                            ver = m.group(1)
-                        if slug not in found:
-                            found[slug] = ver
-                        elif ver:
-                            # readme.txt "Stable tag" is authoritative; always prefer it
-                            # over the ?ver= picked up from passive HTML scanning
-                            found[slug] = ver
-                    elif baseline_is_soft_200 and slug in found:
-                        # In a soft-200 environment the server returns 200 for
-                        # everything, so the only way to confirm a plugin is absent
-                        # is failing the content validation above (exists=False).
-                        # Remove the passive-only detection to avoid "unknown version"
-                        # false positives caused by CDN links or injected HTML paths.
-                        del found[slug]
-                except Exception:
-                    pass
-                finally:
-                    checked += 1
-                    ctx.report_progress("plugins", checked, total)
+            url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
+            try:
+                r = await http.get(url)
+                if baseline_is_soft_200:
+                    # Server returns 200 for everything; only trust a real readme.txt
+                    exists = r.status_code == 200 and bool(_README_VALID_RE.search(r.text[:2000]))
+                else:
+                    exists = r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
+                if exists:
+                    ver = None
+                    if r.status_code == 200 and (m := _VER_RE.search(r.text)):
+                        ver = m.group(1)
+                    if slug not in found:
+                        found[slug] = ver
+                    elif ver:
+                        # readme.txt "Stable tag" is authoritative; always prefer it
+                        # over the ?ver= picked up from passive HTML scanning
+                        found[slug] = ver
+                elif baseline_is_soft_200 and slug in found:
+                    # In a soft-200 environment the server returns 200 for
+                    # everything, so the only way to confirm a plugin is absent
+                    # is failing the content validation above (exists=False).
+                    # Remove the passive-only detection to avoid "unknown version"
+                    # false positives caused by CDN links or injected HTML paths.
+                    del found[slug]
+            except Exception as exc:
+                tally.fail(url, exc)
+            finally:
+                tally.checked += 1
+                ctx.report_progress("plugins", tally.checked, total)
 
-        await asyncio.gather(*[check_plugin(s) for s in self._wordlist])
+        await run_pool(self._wordlist, ctx.opts.concurrency, check_plugin)
 
         # Active check for plugins found passively but not in the wordlist:
         # they have no version yet, so try to fetch their readme.txt directly.
         wordlist_set = set(self._wordlist)
-        passive_only = [slug for slug, ver in found.items() if ver is None and slug not in wordlist_set]
-        if passive_only:
-            sem2 = asyncio.Semaphore(ctx.opts.concurrency)
-
+        no_version = [slug for slug, ver in found.items() if ver is None and slug not in wordlist_set]
+        if no_version:
             async def fetch_passive_version(slug: str) -> None:
-                async with sem2:
-                    url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
-                    try:
-                        r = await http.get(url)
-                        if r.status_code == 200:
-                            if baseline_is_soft_200 and not _README_VALID_RE.search(r.text[:2000]):
-                                # Fake 200 — readme.txt not readable, but the plugin was
-                                # found in the HTML so installation is confirmed; keep it
-                                # with version=None rather than discarding it entirely.
-                                return
-                            if m := _VER_RE.search(r.text):
-                                found[slug] = m.group(1)
-                    except Exception:
-                        pass
+                url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
+                try:
+                    r = await http.get(url)
+                    if r.status_code == 200:
+                        if baseline_is_soft_200 and not _README_VALID_RE.search(r.text[:2000]):
+                            # Fake 200 — readme.txt not readable, but the plugin was
+                            # found in the HTML so installation is confirmed; keep it
+                            # with version=None rather than discarding it entirely.
+                            return
+                        if m := _VER_RE.search(r.text):
+                            found[slug] = m.group(1)
+                except Exception as exc:
+                    tally.fail(url, exc)
 
-            await asyncio.gather(*[fetch_passive_version(s) for s in passive_only])
+            await run_pool(no_version, ctx.opts.concurrency, fetch_passive_version)
 
+        await self._finish(ctx, found, tally)
+
+    async def _finish(self, ctx: ScanContext, found: dict[str, str | None], tally: Tally) -> None:
+        tally.done()
+        meta = await load_meta(ctx, self._store, "plugins", list(found))
         for slug, version in found.items():
+            latest, updated = meta.get(slug, ("", ""))
             ctx.add_plugin(Plugin(
-                slug=slug, version=version, latest_version=None,
+                slug=slug, version=version, latest_version=latest or None,
                 url=f"{ctx.url}/wp-content/plugins/{slug}/",
-                outdated=False, abandoned=False
+                outdated=is_outdated(version, latest), abandoned=is_abandoned(updated)
             ))

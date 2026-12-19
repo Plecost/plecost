@@ -177,3 +177,29 @@ async def test_passive_only_skips_active_modules(tmp_path):
         assert result.coverage[name].status == "skipped"
     assert "/" in requested
     assert not requested & {"/xmlrpc.php", "/wp-config.php", "/wp-json/wp/v2/users"}
+
+
+async def test_outdated_and_abandoned_from_local_db(tmp_path):
+    """Real Scanner(opts).run(): latest_version/last_updated in the SQLite DB drive the Plugin flags."""
+    path = tmp_path / "meta.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    sf = async_sessionmaker(engine, expire_on_commit=False)
+    async with sf() as s:
+        s.add(PluginsWordlist(slug="akismet", active_installs=5, latest_version="5.3", last_updated="2019-01-01 1:00pm GMT"))
+        s.add(PluginsWordlist(slug="fresh", active_installs=4, latest_version="1.0", last_updated="2999-01-01"))
+        await s.commit()
+    await engine.dispose()
+    html = (WP + '<script src="/wp-content/plugins/akismet/a.js?ver=5.0.0"></script>'
+            '<script src="/wp-content/plugins/fresh/a.js?ver=1.0"></script>')
+    opts = ScanOptions(url="https://example.com", modules=["fingerprint", "plugins"],
+                       db_url=f"sqlite+aiosqlite:///{path}")
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=html))
+        respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        result = await Scanner(opts).run()
+    by = {p.slug: p for p in result.plugins}
+    assert (by["akismet"].outdated, by["akismet"].abandoned, by["akismet"].latest_version) == (True, True, "5.3")
+    assert (by["fresh"].outdated, by["fresh"].abandoned) == (False, False)
+    assert result.coverage["plugins"].checked == 2

@@ -33,6 +33,8 @@ def _plugin_api_url(page: int = 1, per_page: int = 100) -> str:
         f"{PLUGIN_API_BASE}"
         f"?action=query_plugins"
         f"&request[fields][active_installs]=1"
+        f"&request[fields][version]=1"
+        f"&request[fields][last_updated]=1"
         f"&request[per_page]={per_page}"
         f"&request[page]={page}"
     )
@@ -43,6 +45,8 @@ def _theme_api_url(page: int = 1, per_page: int = 100) -> str:
         f"{THEME_API_BASE}"
         f"?action=query_themes"
         f"&request[fields][active_installs]=1"
+        f"&request[fields][version]=1"
+        f"&request[fields][last_updated]=1"
         f"&request[per_page]={per_page}"
         f"&request[page]={page}"
     )

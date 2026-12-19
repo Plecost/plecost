@@ -210,3 +210,12 @@ class CVEStore:
                 )
             )
             return list(result.scalars().all())
+
+    async def get_wordlist_meta(self, kind: str, slugs: list[str]) -> dict[str, tuple[str, str]]:
+        """slug -> (latest_version, last_updated) for 'plugins' or 'themes' slugs present in the wordlist."""
+        model = PluginsWordlist if kind == "plugins" else ThemesWordlist
+        async with self._sf() as session:
+            result = await session.execute(
+                select(model.slug, model.latest_version, model.last_updated).where(model.slug.in_(slugs))
+            )
+            return {slug: (latest or "", updated or "") for slug, latest, updated in result.all()}

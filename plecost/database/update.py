@@ -125,6 +125,20 @@ async def _release_lease(sf: async_sessionmaker[AsyncSession], expiry: str) -> N
         await session.commit()
 
 
+_LATEST_VERSION_COLUMNS = [
+    ("plugins_wordlist", "latest_version", "VARCHAR(50) DEFAULT ''"),
+    ("themes_wordlist", "latest_version", "VARCHAR(50) DEFAULT ''"),
+]
+
+
+async def _apply_pg_migrations(conn: Any) -> None:
+    """Add columns missing on existing PostgreSQL tables (create_all never alters)."""
+    from sqlalchemy import text
+
+    for table, column, definition in _LATEST_VERSION_COLUMNS:
+        await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}"))
+
+
 async def _apply_sqlite_migrations(conn: Any) -> None:
     """Add columns introduced after the initial schema release (SQLite ALTER TABLE)."""
     from sqlalchemy import text
@@ -132,6 +146,7 @@ async def _apply_sqlite_migrations(conn: Any) -> None:
     migrations: list[tuple[str, str, str]] = [
         # (table, column, column_definition)
         ("themes_wordlist", "active_installs", "INTEGER DEFAULT 0"),
+        *_LATEST_VERSION_COLUMNS,
     ]
     for table, column, definition in migrations:
         result = await conn.execute(text(f"PRAGMA table_info({table})"))
@@ -175,7 +190,7 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
     ) -> None:
         """Paginate through WP.org API and update matching slugs in the DB."""
         # Collect all (slug, active_installs) from the API
-        collected: dict[str, int] = {}
+        collected: dict[str, tuple[int, str, str]] = {}
         for page in range(1, _MAX_PAGES + 1):
             url = api_url_template.format(page=page, per_page=_PER_PAGE)
             try:
@@ -194,7 +209,7 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
                 slug = item.get("slug", "")
                 installs = item.get("active_installs", 0)
                 if slug:
-                    collected[slug] = int(installs)
+                    collected[slug] = (int(installs), str(item.get("version") or ""), str(item.get("last_updated") or ""))
 
             # If we got fewer items than requested, we've reached the last page
             if len(items) < _PER_PAGE:
@@ -209,14 +224,16 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
             result = await session.execute(select(model.slug))  # type: ignore[attr-defined]
             existing_slugs = {row[0] for row in result.fetchall()}
 
-            updates = {slug: installs for slug, installs in collected.items() if slug in existing_slugs}
+            updates = {slug: vals for slug, vals in collected.items() if slug in existing_slugs}
             if not updates:
                 return
 
             # Batch update
-            for slug, installs in updates.items():
+            for slug, (installs, version, last_updated) in updates.items():
                 await session.execute(
-                    update(model).where(model.slug == slug).values(active_installs=installs)  # type: ignore[attr-defined]
+                    update(model).where(model.slug == slug).values(  # type: ignore[attr-defined]
+                        active_installs=installs, latest_version=version[:50], last_updated=last_updated[:30],
+                    )
                 )
             await session.commit()
 
@@ -227,6 +244,8 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
                 "https://api.wordpress.org/plugins/info/1.2/"
                 "?action=query_plugins"
                 "&request[fields][active_installs]=1"
+                "&request[fields][version]=1"
+                "&request[fields][last_updated]=1"
                 "&request[per_page]={per_page}"
                 "&request[page]={page}"
             )
@@ -237,6 +256,8 @@ async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
                 "https://api.wordpress.org/themes/info/1.1/"
                 "?action=query_themes"
                 "&request[fields][active_installs]=1"
+                "&request[fields][version]=1"
+                "&request[fields][last_updated]=1"
                 "&request[per_page]={per_page}"
                 "&request[page]={page}"
             )
@@ -340,6 +361,8 @@ async def update_db(
                 await conn.run_sync(Base.metadata.create_all)
                 if kind == "sqlite":
                     await _apply_sqlite_migrations(conn)
+                else:
+                    await _apply_pg_migrations(conn)
         except Exception as exc:
             raise DatabaseUpdateError(f"Cannot initialise the database schema: {exc}") from exc
         sf = make_session_factory(engine)
