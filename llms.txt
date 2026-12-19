@@ -1,0 +1,87 @@
+# Plecost
+
+> Black-box WordPress security scanner. CLI and async Python library. Finds exposed files, vulnerable plugins/themes (local CVE database), webshells and other signs of compromise without credentials on the target. License: PolyForm Noncommercial 1.0.0 (commercial use needs a license). Python >= 3.12. Source: https://github.com/Plecost/plecost
+
+Only scan sites you are authorized to test.
+
+## Install
+
+    pip install plecost                 # SQLite CVE database
+    pip install "plecost[postgres]"     # PostgreSQL CVE database (asyncpg)
+    plecost update-db                   # required once before the first scan, then keep it current
+
+`plecost db-status --json` shows the database state. Without a database the scan still runs, but the result has `cve_status` "unavailable" or "empty" and no CVE findings.
+
+## Run
+
+    plecost scan https://target.example                          # fast mode: top 150 plugins, top 50 themes
+    plecost scan https://target.example --deep                   # full wordlist; also sends a POST probe to PHP files in mu-plugins
+    plecost scan https://target.example --force                  # scan even if WordPress is not detected
+    plecost scan -T urls.txt --format json -o report.json        # many targets (one URL per line, # comments allowed)
+    plecost scan https://target.example --format sarif -o r.sarif --fail-on high
+    plecost explain PC-MCFG-001                                  # text and remediation of a finding ID
+    plecost modules list                                         # modules and dependencies
+
+Useful flags (all verified with `plecost scan --help`): `--modules a,b`, `--skip-modules a,b`, `--module-option MODULE:KEY=VALUE`, `--format terminal|json|jsonl|sarif|csv`, `-o FILE`, `--fail-on critical|high|medium|low|info|none`, `--max-duration SECONDS`, `--rate-limit N` (requests per second), `--concurrency`, `--timeout`, `-H "Name: value"`, `--cookie`, `--http-auth USER:PASS`, `--vhost`, `--scope`, `--proxy`, `--user-agent`, `--no-verify-ssl`, `--lang en|es`, `--quiet`, `-v`.
+
+Brute force runs only with `--brute-force` (plus `--brute-force-defaults` and/or `--brute-force-wordlist FILE`, `--brute-force-combine`, `--brute-force-resume STATE.json`, `--brute-force-multicall` which only applies to WordPress < 4.4). `--aggressive` never enables it.
+
+## Read the output
+
+- With a non-terminal `--format` and no `-o`, stdout is only the document; messages go to stderr. Parse stdout directly.
+- `json`: one object per target (an array for several targets). Main keys: `url`, `is_wordpress`, `wordpress_version`, `plugins[]`, `themes[]`, `users[]`, `findings[]`, `summary`, `blocked`, `cve_status`, `cve_db_date`, `errors[]`, `coverage{}`, `timed_out`.
+- A finding has: `id`, `severity` (CRITICAL, HIGH, MEDIUM, LOW, INFO), `title`, `description`, `remediation`, `evidence{}`, `module`, `category`, plus for CVEs `cve_id`, `cvss`, `kev`, `epss`, `has_exploit`, `exploit_refs[]`, `component`, `installed_version`, `affected_range`, `fixed_version`.
+- `jsonl`: one JSON object per target per line. `csv`: one row per finding. `sarif`: SARIF 2.1.0, one run per fully scanned target, at most 20 targets per file.
+- Schemas and real samples: docs/output-formats.md. Full JSON reference: docs/json-output-format.md.
+- An empty `findings` list is not "secure": check `blocked`, `timed_out`, `errors` and `coverage` (a module with status "failed", "timed_out" or "skipped" did not finish its checks).
+
+## Exit codes
+
+- 0: scan finished, nothing at or above `--fail-on` (default `high`)
+- 1: a finding at or above `--fail-on` (wins over 3)
+- 2: bad input (no URL, missing/empty targets file, invalid header, more than 20 targets with `--format sarif`)
+- 3: a target was not fully scanned (HTTP 403 on the pre-flight probe, out of scope/blocked, or `--max-duration` expired)
+- 130: interrupted
+
+## Use as a library
+
+    import asyncio
+    from plecost import Scanner, ScanOptions
+
+    async def main() -> None:
+        opts = ScanOptions(url="https://target.example", modules=["fingerprint", "plugins", "cves"])
+        result = await Scanner(opts, on_finding=lambda f: print(f.id)).run()
+        print(result.summary, result.blocked, result.timed_out)
+
+    asyncio.run(main())
+
+- Public API (`plecost.__all__`): Scanner, ScanOptions, ScanResult, UpdateResult, DbStatus, db_status, update_db, CatalogEntry, get_catalog.
+- `await update_db(db_url)` and `await db_status(db_url)` manage the database; `get_catalog()` lists the 135 finding IDs.
+- Credentials: `ScanOptions(credentials=(user, password))` (not `user=`/`password=`, which raises TypeError). Other options: see the `ScanOptions` dataclass in plecost/models.py.
+- Callbacks (optional): `on_module_start(name)`, `on_module_done(name)`, `on_finding(finding)`, `on_module_progress(name, current, total)`. Without them the library prints nothing.
+- Multiple targets: `await Scanner(opts).run_many([url1, url2])`.
+- For untrusted users (scanning as a service) set `allow_private_networks=False`: private, loopback and link-local destinations are refused at connect time.
+- Pure asyncio: do not add threads. Set `require_cve_db=True` to raise instead of scanning without a database.
+
+## Finding IDs
+
+Format `PC-<MODULE>-<NNN>`, stable and permanent (for example `PC-MCFG-001` wp-config exposed, `PC-CVE-<CVE-ID>` a CVE match, `PC-SUP-001` backdoored plugin release, `PC-WSH-*` webshell, `PC-MAL-001` malware artifact, `PC-BKP-*` backup exposure, `PC-MED-001` media listing, `PC-PRE-001` pre-flight blocked, `PC-BRU-*`/`PC-BRUTE-*` brute force). The remediation ID is `REM-<MODULE>-<NNN>`. `plecost explain <ID>` prints the catalog entry; `plecost.get_catalog()` returns all of them.
+
+## Pitfalls
+
+- Run `plecost update-db` first. It verifies a signed index and fails if the signature is missing or invalid; `--allow-unsigned` / `PLECOST_DB_ALLOW_UNSIGNED=1` tolerates only a missing one.
+- Default `--fail-on` is `high`: a scan with a HIGH or CRITICAL finding exits 1 even though it worked. Use `--fail-on none` when you only want the report.
+- `--deep` is slow (full wordlists) and sends a POST probe; use it only with authorization.
+- Fast mode checks only the 150 most installed plugins and 50 themes by name, though plugins are also found passively and through REST namespaces.
+- A site that answers 403 to everything yields `blocked: true`, exit 3 and no SARIF run. Try `--user-agent` or another source address.
+- `--cookie` and `--http-auth` are sent only to the target host. Prefer `PLECOST_HTTP_AUTH` over putting the secret on the command line.
+- SARIF is limited to 20 targets per file; split larger target lists.
+- Use `.venv`/Python >= 3.12; system Python 3.10 cannot install the package.
+- Environment variables: PLECOST_DB_URL, PLECOST_TIMEOUT, PLECOST_OUTPUT, PLECOST_LANG, PLECOST_HTTP_AUTH, GITHUB_TOKEN, PLECOST_DB_ALLOW_UNSIGNED.
+
+## Docs
+
+- README.md: full overview
+- docs/ci.md: GitHub Actions and GitLab examples, exit codes
+- docs/output-formats.md: JSON, JSONL, SARIF, CSV schemas
+- docs/json-output-format.md: complete JSON field reference

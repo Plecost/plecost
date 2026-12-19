@@ -38,7 +38,7 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 - `plecost/cli.py` — Typer entrypoint; commands: `scan`, `explain`, `update-db`, `db-status`, `modules` (build/sync of the CVE DB lives in the sibling repo plecost-db)
 - `plecost/scanner.py` — `Scanner.run()` and `Scanner.run_many()` (public API for use as a library)
 - `plecost/engine/` — `http_client.py` (httpx async), `context.py` (shared state), `scheduler.py` (async dependency graph)
-- `plecost/modules/` — 19 detection modules; each extends `ScanModule` with `name`, `depends_on`, `async run()`
+- `plecost/modules/` — 27 scan modules (see `plecost modules list`); each extends `ScanModule` with `name`, `depends_on`, `async run()`
 - `plecost/database/` — SQLAlchemy async; `updater.py` (NVD full build), `incremental.py` (delta sync), `downloader.py` (from release), `store.py` (queries)
 - `plecost/database/patch_applier.py` — applies JSON patches (upserts + soft-deletes); portable SQLite/PG
 - `plecost/reporters/` — `terminal.py` (Rich), `json_reporter.py` (JSON)
@@ -47,7 +47,7 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 ## Finding IDs
 - Permanent format: `PC-{MODULE}-{NNN}` (e.g. `PC-MCFG-001`, `PC-CVE-CVE-2023-28121`)
 - Associated remediation ID: `REM-{MODULE}-{NNN}`
-- Full registry of 120 IDs in `plecost/cli.py` → `plecost explain <ID>`
+- Full registry of 135 IDs in `plecost/catalog.py` (`get_catalog()`) → `plecost explain <ID>`
 
 ## Public API
 - `plecost.__all__` has 9 names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog` (contract-tested)
@@ -155,7 +155,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - `asyncio.gather(..., return_exceptions=True)` — exceptions from detectors are silently ignored (project convention); do not re-raise
 - `ScanContext` useful attributes: `ctx.wordpress_version` (str|None), `ctx.plugins` (list[Plugin]), `ctx.add_plugin(plugin)`
 - Register it in `plecost/scanner.py` (instantiate and add to module list)
-- Add finding IDs to `_FINDINGS_REGISTRY` in `plecost/cli.py` (`explain` command)
+- Add finding IDs to `_FINDINGS_REGISTRY` in `plecost/catalog.py` (`explain` command)
 - Add module name to `_ALL_MODULE_NAMES` in `plecost/cli.py` (verbose progress display)
 - Add new IDs to `KNOWN_FINDING_IDS` in `tests/contract/test_finding_ids.py`
 
@@ -211,7 +211,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - Language priority: `--lang` CLI flag → `PLECOST_LANG` env var → system locale → English fallback
 - Finding ID → i18n key: `PC-WPEC-001` → `"findings.pc_wpec_001.{title,description,remediation}"`; rule: `.lower().replace("-", "_")`
 - Avoid loop variable named `t` — it shadows the `t()` i18n import (use `th`, `item`, etc. instead)
-- CHANGELOG is at `../CHANGELOG.md` relative to git root (`plecost/`) — use `git add ../CHANGELOG.md`
+- No CHANGELOG entries: history is git with conventional commits
 
 ## Webshell Detection — China Chopper
 - `GET /wp-content/mu-plugins/*.php → HTTP 200 + 0 bytes` es la firma EXACTA de China Chopper — NO suprimir ni bajar severidad; emitir `PC-WSH-150` CRITICAL siempre
@@ -241,7 +241,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 
 ## mypy Gotchas
 - `dict` sin tipo dispara `[type-arg]` en CI — usar siempre `dict[str, str]` o `dict[str, Any]`
-- `result.rowcount` tras `session.execute(UPDATE)`: mypy no lo reconoce en `Result[Any]` — suprimir con `# type: ignore[attr-defined]` (no `[union-attr]`)
+- `result.rowcount` tras `session.execute(UPDATE)`: mypy no lo reconoce en `Result[Any]` — no suprimir con `# type: ignore` (regla del proyecto: cero); leer el rowcount con una sentencia tipada que lo devuelva
 - mypy no está instalado globalmente — ejecutar con `source .venv/bin/activate && python3 -m mypy plecost/ --ignore-missing-imports`
 - Las anotaciones "Event loop is closed" en CI son warnings pre-existentes de aiosqlite — no son fallos; CI pasa igualmente
 
