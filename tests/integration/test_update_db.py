@@ -1,0 +1,113 @@
+"""End-to-end update_db() / CLI tests with GitHub, WP.org and CISA mocked via respx.
+
+PostgreSQL variant runs only when PLECOST_TEST_PG_URL is set (postgresql+asyncpg://...);
+it drops the plecost tables before and after, so point it at a dedicated test database.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+
+import httpx
+import pytest
+import respx
+from typer.testing import CliRunner
+
+from plecost.cli import app
+from plecost.database import downloader as dl
+from plecost.database.engine import make_engine
+from plecost.database.models import Base
+from plecost.database.update import db_status, update_db
+from plecost.exceptions import DatabaseUpdateError
+
+PG_URL = os.environ.get("PLECOST_TEST_PG_URL")
+KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+PATCH_URL = "https://github.com/Plecost/plecost-db/releases/download/db-patches/patch-2026-01-02.json"
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _record(cve: str) -> dict:
+    return {"cve_id": cve, "software_type": "plugin", "slug": "akismet", "severity": "HIGH", "title": cve}
+
+
+FULL = json.dumps({"date": "2026-01-01", "upsert": [_record("CVE-2026-0001")], "delete": []}).encode()
+PATCH = json.dumps({"date": "2026-01-02", "upsert": [_record("CVE-2026-0002")], "delete": []}).encode()
+INDEX = json.dumps({"patches": [{"date": "2026-01-02", "url": PATCH_URL, "sha256": _sha(PATCH)}]}).encode()
+
+
+def _mock_github(router: respx.MockRouter) -> None:
+    router.get(dl.INDEX_CHECKSUM_URL).mock(return_value=httpx.Response(200, text=_sha(INDEX)))
+    router.get(dl.INDEX_URL).mock(return_value=httpx.Response(200, content=INDEX))
+    router.get(dl.FULL_CHECKSUM_URL).mock(return_value=httpx.Response(200, text=_sha(FULL)))
+    router.get(dl.FULL_JSON_URL).mock(return_value=httpx.Response(200, content=FULL))
+    router.get(PATCH_URL).mock(return_value=httpx.Response(200, content=PATCH))
+    router.get(KEV_URL).mock(return_value=httpx.Response(200, json={"vulnerabilities": [{"cveID": "CVE-2026-0002"}]}))
+    router.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+async def db_url(request, tmp_path):
+    if request.param == "sqlite":
+        yield f"sqlite+aiosqlite:///{tmp_path / 'e2e.db'}"
+        return
+    if not PG_URL:
+        pytest.skip("PLECOST_TEST_PG_URL not set (PostgreSQL e2e needs a reachable test database)")
+    engine = make_engine(PG_URL)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    yield PG_URL
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await engine.dispose()
+
+
+@respx.mock(assert_all_called=False)
+async def test_update_db_end_to_end(db_url, respx_mock):
+    _mock_github(respx_mock)
+    res = await update_db(db_url)
+    assert res.updated and res.full_loaded
+    assert res.patches_applied == 1
+    assert res.upserted == 2
+    assert res.last_patch_date == "2026-01-02"
+    assert res.index_checksum == _sha(INDEX)
+    assert res.db_url_kind == ("postgresql" if db_url.startswith("postgresql") else "sqlite")
+
+    status = await db_status(db_url)
+    assert status.available and status.vuln_count >= 2
+    assert status.index_checksum == _sha(INDEX)
+
+    # Second run: checksum unchanged -> short-circuit; lease must have been released
+    again = await update_db(db_url)
+    assert again.updated is False
+    assert again.index_checksum == _sha(INDEX)
+
+
+@respx.mock(assert_all_called=False)
+async def test_update_db_github_404_raises(tmp_path, respx_mock):
+    respx_mock.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+    with pytest.raises(DatabaseUpdateError):
+        await update_db(f"sqlite+aiosqlite:///{tmp_path / 'x.db'}")
+
+
+@respx.mock(assert_all_called=False)
+def test_cli_update_db_and_db_status(tmp_path, respx_mock):
+    _mock_github(respx_mock)
+    url = f"sqlite+aiosqlite:///{tmp_path / 'cli.db'}"
+    runner = CliRunner()
+    res = runner.invoke(app, ["update-db", "--db-url", url])
+    assert res.exit_code == 0, res.output
+    assert "updated" in res.output
+    res = runner.invoke(app, ["db-status", "--db-url", url, "--json"])
+    assert res.exit_code == 0, res.output
+    data = json.loads(res.output)
+    assert data["available"] is True and data["vuln_count"] >= 2
+
+
+def test_cli_db_status_missing(tmp_path):
+    res = CliRunner().invoke(app, ["db-status", "--db-url", f"sqlite+aiosqlite:///{tmp_path / 'no.db'}"])
+    assert res.exit_code == 0
+    assert "not available" in res.output

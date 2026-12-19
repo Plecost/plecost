@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 from io import StringIO
 
@@ -154,17 +155,21 @@ class TestURLValidation:
         # Should NOT show the URL-validation error message
         assert "Use 'sqlite+aiosqlite" not in result.output
 
-    def test_postgresql_url_rejected_with_different_message(self, tmp_path):
-        """postgresql+asyncpg:// is rejected with a different message (not the sqlite:// check)."""
-        result = runner.invoke(app, [
-            "update-db",
-            "--db-url", "postgresql+asyncpg://user:pass@localhost/db",
-        ])
-        assert result.exit_code == 1
-        # Must NOT show the sqlite-specific validation error
-        assert "Use 'sqlite+aiosqlite" not in result.output
-        # Should show the update-db-only-sqlite message
-        assert "SQLite" in result.output or "sqlite" in result.output.lower()
+    def test_postgresql_url_accepted_without_file_lock(self):
+        """postgresql+asyncpg:// is accepted and never touches the SQLite file lock."""
+        with patch("plecost.cli._acquire_db_lock") as mock_lock, \
+             patch("plecost.cli.asyncio.run", side_effect=RuntimeError("boom-not-reached")) as mock_run:
+            mock_run.side_effect = lambda coro: (coro.close(), SimpleNamespace(
+                updated=False, db_url_kind="postgresql", full_loaded=False,
+                patches_applied=0, upserted=0, deleted=0, last_patch_date=None,
+            ))[1]
+            result = runner.invoke(app, [
+                "update-db",
+                "--db-url", "postgresql+asyncpg://user:pass@localhost/db",
+            ])
+        assert result.exit_code == 0
+        mock_lock.assert_not_called()
+        assert "already up to date" in result.output
 
 
 # ---------------------------------------------------------------------------

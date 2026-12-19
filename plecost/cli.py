@@ -5,15 +5,20 @@ import sys
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
-import httpx
 import typer
 from rich.console import Console
 
+from plecost.database.update import (  # noqa: F401  (re-exported for tests)
+    _apply_sqlite_migrations,
+    _clean_low_confidence_records,
+    _sync_active_installs,
+    _sync_cisa_kev,
+)
 from plecost.i18n import set_language, t
 from plecost.models import ScanOptions
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    pass
 
 app = typer.Typer(name="plecost", help="The best black-box WordPress security scanner.")
 console = Console()
@@ -230,350 +235,16 @@ def scan(
         raise typer.Exit(code=1)
 
 
-async def _get_metadata(sf: async_sessionmaker[AsyncSession], key: str) -> str | None:
-    from plecost.database.models import DbMetadata
+def _enable_update_logging() -> None:
+    """Show update progress (library logs) through the Rich console."""
+    import logging
 
-    async with sf() as session:
-        row = await session.get(DbMetadata, key)
-        return str(row.value) if row else None
+    from rich.logging import RichHandler
 
-
-async def _set_metadata(sf: async_sessionmaker[AsyncSession], key: str, value: str) -> None:
-    from plecost.database.models import DbMetadata
-
-    async with sf() as session:
-        row = await session.get(DbMetadata, key)
-        if row:
-            row.value = value
-        else:
-            session.add(DbMetadata(key=key, value=value))
-        await session.commit()
-
-
-async def _apply_sqlite_migrations(conn: Any) -> None:
-    """Add columns introduced after the initial schema release (SQLite ALTER TABLE)."""
-    from sqlalchemy import text
-
-    migrations: list[tuple[str, str, str]] = [
-        # (table, column, column_definition)
-        ("themes_wordlist", "active_installs", "INTEGER DEFAULT 0"),
-    ]
-    for table, column, definition in migrations:
-        result = await conn.execute(text(f"PRAGMA table_info({table})"))
-        existing_columns = {row[1] for row in result.fetchall()}
-        if column not in existing_columns:
-            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
-
-
-async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
-    """
-    Populate active_installs for PluginsWordlist and ThemesWordlist by calling the
-    WordPress.org public API. Only updates slugs already present in the DB (AC-5).
-    If the API is unavailable, logs a warning and returns without crashing (AC-4).
-    Uses paginated requests (100 per page, max 50 pages) per AC-2/AC-8.
-    """
-    from sqlalchemy import select, update
-
-    from plecost.database.models import PluginsWordlist, ThemesWordlist
-
-    _MAX_PAGES = 50
-    _PER_PAGE = 100
-
-    async def _fetch_and_update(
-        client: httpx.AsyncClient,
-        session_factory: async_sessionmaker[AsyncSession],
-        api_url_template: str,
-        items_key: str,
-        model: type,
-    ) -> None:
-        """Paginate through WP.org API and update matching slugs in the DB."""
-        # Collect all (slug, active_installs) from the API
-        collected: dict[str, int] = {}
-        for page in range(1, _MAX_PAGES + 1):
-            url = api_url_template.format(page=page, per_page=_PER_PAGE)
-            try:
-                resp = await client.get(url, timeout=30.0)
-                resp.raise_for_status()
-                data = resp.json()
-            except Exception:
-                # Partial failure: stop fetching more pages but keep what we have
-                break
-
-            items = data.get(items_key, [])
-            if not items:
-                break  # No more results
-
-            for item in items:
-                slug = item.get("slug", "")
-                installs = item.get("active_installs", 0)
-                if slug:
-                    collected[slug] = int(installs)
-
-            # If we got fewer items than requested, we've reached the last page
-            if len(items) < _PER_PAGE:
-                break
-
-        if not collected:
-            return
-
-        # Update only slugs that exist in the DB (AC-5)
-        async with session_factory() as session:
-            # Retrieve existing slugs from the DB
-            result = await session.execute(select(model.slug))  # type: ignore[attr-defined]
-            existing_slugs = {row[0] for row in result.fetchall()}
-
-            updates = {slug: installs for slug, installs in collected.items() if slug in existing_slugs}
-            if not updates:
-                return
-
-            # Batch update
-            for slug, installs in updates.items():
-                await session.execute(
-                    update(model).where(model.slug == slug).values(active_installs=installs)  # type: ignore[attr-defined]
-                )
-            await session.commit()
-
-    try:
-        async with httpx.AsyncClient() as client:
-            # Sync plugins
-            plugin_url = (
-                "https://api.wordpress.org/plugins/info/1.2/"
-                "?action=query_plugins"
-                "&request[fields][active_installs]=1"
-                "&request[per_page]={per_page}"
-                "&request[page]={page}"
-            )
-            await _fetch_and_update(client, sf, plugin_url, "plugins", PluginsWordlist)
-
-            # Sync themes
-            theme_url = (
-                "https://api.wordpress.org/themes/info/1.1/"
-                "?action=query_themes"
-                "&request[fields][active_installs]=1"
-                "&request[per_page]={per_page}"
-                "&request[page]={page}"
-            )
-            await _fetch_and_update(client, sf, theme_url, "themes", ThemesWordlist)
-
-    except Exception as exc:
-        console.print(f"[yellow]Warning: could not sync active_installs from WP.org: {exc}[/yellow]")
-
-
-async def _clean_low_confidence_records(sf: async_sessionmaker[AsyncSession]) -> int:
-    """
-    Remove normalized_vulns records where match_confidence=0.5 and slug is not
-    in any known wordlist. These are fallback records from the old pipeline that
-    map CVEs to non-existent WordPress slugs, causing false positives.
-    Returns the number of records deleted.
-    """
-    from sqlalchemy import delete, select
-
-    from plecost.database.models import NormalizedVuln, PluginsWordlist, ThemesWordlist
-
-    async with sf() as session:
-        # Subquery: slugs present in either wordlist
-        known_slugs_q = (
-            select(PluginsWordlist.slug)
-            .union(select(ThemesWordlist.slug))
-        )
-        # Count before delete (rowcount from async delete is not reliably typed)
-        count_result = await session.execute(
-            select(NormalizedVuln).where(
-                NormalizedVuln.match_confidence == 0.5,
-                NormalizedVuln.slug.notin_(known_slugs_q),
-            )
-        )
-        to_delete = count_result.scalars().all()
-        deleted = len(to_delete)
-        await session.execute(
-            delete(NormalizedVuln).where(
-                NormalizedVuln.match_confidence == 0.5,
-                NormalizedVuln.slug.notin_(known_slugs_q),
-            )
-        )
-        await session.commit()
-        return deleted
-
-
-async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
-    """Update has_exploit=True for CVEs listed in the CISA Known Exploited Vulnerabilities catalog.
-
-    AC-3 / G-004: Called after _sync_active_installs at the end of _update_db_async.
-    If the CISA API is unavailable, a warning is printed and the function returns
-    without crashing.
-    """
-    from sqlalchemy import update as sa_update
-
-    from plecost.database.models import NormalizedVuln
-
-    _KEV_URL = (
-        "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
-    )
-    try:
-        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-            resp = await client.get(_KEV_URL)
-            resp.raise_for_status()
-            data = resp.json()
-        kev_ids: set[str] = {v["cveID"] for v in data.get("vulnerabilities", []) if v.get("cveID")}
-        if not kev_ids:
-            console.print("[dim]CISA KEV: empty catalog, nothing to mark.[/dim]")
-            return
-        async with sf() as session:
-            result = await session.execute(
-                sa_update(NormalizedVuln)
-                .where(NormalizedVuln.cve_id.in_(kev_ids))
-                .values(has_exploit=True)
-            )
-            await session.commit()
-            count = result.rowcount  # type: ignore[attr-defined]
-        if count > 0:
-            console.print(f"[green]CISA KEV: {count} CVE(s) marked as has_exploit=True[/green]")
-        else:
-            console.print("[dim]CISA KEV: no matching CVEs in local DB[/dim]")
-    except Exception as exc:
-        console.print(f"[yellow]Warning: CISA KEV sync failed: {exc}[/yellow]")
-
-
-async def _update_db_async(db_path: Path, token: str | None, force_full: bool) -> None:
-    import json
-    import tempfile
-
-    from plecost.database.downloader import (
-        download_full_json,
-        download_patch,
-        fetch_index,
-        fetch_remote_index_checksum,
-    )
-    from plecost.database.engine import make_engine, make_session_factory
-    from plecost.database.models import Base
-    from plecost.database.patch_applier import apply_patch, get_last_patch_date
-
-    db_url = f"sqlite+aiosqlite:///{db_path}"
-    engine = make_engine(db_url)
-
-    # Create schema if needed
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-        # Apply incremental schema migrations for columns added after initial release
-        await _apply_sqlite_migrations(conn)
-    sf = make_session_factory(engine)
-
-    # AC-11: single try/finally guarantees engine.dispose() on all exit paths,
-    # including exceptions raised inside _clean_low_confidence_records.
-    try:
-        # Clean up legacy low-confidence records from the old normalization pipeline
-        deleted = await _clean_low_confidence_records(sf)
-        if deleted > 0:
-            console.print(f"[dim]Cleaned {deleted} low-confidence records from previous pipeline.[/dim]")
-
-        # Check if we need to update (compare remote checksum with local)
-        try:
-            remote_checksum = await fetch_remote_index_checksum(token)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 404:
-                console.print(
-                    "[red]CVE patch database not found on GitHub.[/red]\n"
-                    "[dim]The 'db-patches' release may not exist yet. "
-                    "Run 'plecost build-db' to create the initial database, "
-                    "then publish it to GitHub releases.[/dim]"
-                )
-            elif e.response.status_code == 401:
-                console.print(
-                    "[red]GitHub authentication failed (401).[/red]\n"
-                    "[dim]Check your --token or GITHUB_TOKEN environment variable.[/dim]"
-                )
-            elif e.response.status_code >= 500:
-                console.print(
-                    f"[red]GitHub server error ({e.response.status_code}). Try again later.[/red]"
-                )
-            else:
-                console.print(f"[red]GitHub returned {e.response.status_code}: {e}[/red]")
-            return
-        except httpx.ConnectError:
-            console.print(
-                "[red]Cannot connect to GitHub. Check your internet connection.[/red]"
-            )
-            return
-        except Exception as e:
-            console.print(f"[yellow]Warning: cannot reach GitHub releases: {e}[/yellow]")
-            return
-
-        # Load local stored checksum from db_metadata
-        local_checksum = await _get_metadata(sf, "index_checksum")
-
-        if local_checksum == remote_checksum and not force_full:
-            console.print("[green]CVE database is already up to date.[/green]")
-            return
-
-        # Check if DB has data or is first run
-        last_patch = await get_last_patch_date(sf)
-        is_first_run = (last_patch is None) or force_full
-
-        if is_first_run:
-            # Download full.json
-            console.print("[bold]First run: downloading full CVE database (~50 MB)...[/bold]")
-            console.print("[dim]Subsequent updates will only download daily patches (<100 KB).[/dim]")
-            with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
-                tmp_path = Path(tmp.name)
-            try:
-                await download_full_json(tmp_path, token)
-                patch_data = json.loads(tmp_path.read_text(encoding="utf-8"))
-                upserted, deleted = await apply_patch(patch_data, sf)
-                console.print(
-                    f"[green]Full database loaded: {upserted} CVEs upserted, {deleted} removed.[/green]"
-                )
-            finally:
-                if tmp_path.exists():
-                    tmp_path.unlink()
-
-        # Download and apply missing daily patches
-        index = await fetch_index(token)
-        raw_patches = index.get("patches")
-        patch_list: list[Any] = list(raw_patches) if isinstance(raw_patches, list) else []
-        patches_typed: list[dict[str, Any]] = [p for p in patch_list if isinstance(p, dict)]
-
-        # Find patches newer than last applied
-        last_patch_date = await get_last_patch_date(sf) or "0000-00-00"
-        missing = [p for p in patches_typed if str(p.get("date", "")) > last_patch_date]
-
-        if missing:
-            console.print(f"[bold]Applying {len(missing)} new patch(es)...[/bold]")
-            for patch_info in sorted(missing, key=lambda x: x.get("date", "")):
-                patch_data = await download_patch(
-                    str(patch_info["url"]),
-                    str(patch_info["sha256"]),
-                    token,
-                )
-                upserted, deleted = await apply_patch(patch_data, sf)
-                console.print(
-                    f"  [dim]{patch_info['date']}[/dim]: {upserted} upserted, {deleted} removed"
-                )
-        else:
-            if not is_first_run:
-                console.print("[green]No new patches available.[/green]")
-
-        # Apply local corrections for known wrong upstream mappings
-        from plecost.database.local_patches import apply_local_corrections
-        upserted_c, deleted_c = await apply_local_corrections(sf)
-        if upserted_c or deleted_c:
-            console.print(
-                f"[dim]Local corrections applied: {upserted_c} upserted, {deleted_c} corrected.[/dim]"
-            )
-
-        # Save remote checksum locally
-        await _set_metadata(sf, "index_checksum", remote_checksum)
-
-        # Populate active_installs from WP.org API (AC-1 to AC-8)
-        console.print("[dim]Syncing plugin/theme popularity from WP.org...[/dim]")
-        await _sync_active_installs(sf)
-
-        # Mark known-exploited CVEs from the CISA KEV catalog (AC-3 / G-004)
-        console.print("[dim]Syncing CISA Known Exploited Vulnerabilities...[/dim]")
-        await _sync_cisa_kev(sf)
-
-        console.print(f"[green]CVE database updated at {db_path}[/green]")
-    finally:
-        await engine.dispose()
+    lg = logging.getLogger("plecost.database.update")
+    lg.setLevel(logging.INFO)
+    if not lg.handlers:
+        lg.addHandler(RichHandler(console=console, show_path=False, show_time=False, markup=False))
 
 
 @app.command("update-db")
@@ -582,7 +253,7 @@ def update_db(
         None,
         "--db-url",
         envvar="PLECOST_DB_URL",
-        help="Database URL. Default: sqlite at ~/.plecost/db/plecost.db",
+        help="Database URL (sqlite+aiosqlite:/// or postgresql+asyncpg://). Default: sqlite at ~/.plecost/db/plecost.db",
     ),
     github_token: str | None = typer.Option(
         None, "--token", envvar="GITHUB_TOKEN",
@@ -594,6 +265,9 @@ def update_db(
     ),
 ) -> None:
     """Download and apply CVE database patches from GitHub releases."""
+    from plecost.database.update import update_db as run_update
+    from plecost.exceptions import PlecostError
+
     # AC-2 / G-006: reject plain sqlite:// (sync driver) before any DB work
     if db_url and db_url.startswith("sqlite://") and not db_url.startswith("sqlite+aiosqlite://"):
         console.print(
@@ -602,16 +276,14 @@ def update_db(
         )
         raise typer.Exit(1)
 
-    if not db_url:
-        db_path = Path.home() / ".plecost" / "db" / "plecost.db"
+    lock_path: Path | None = None
+    if not db_url or db_url.startswith("sqlite"):
+        db_path = (
+            Path(db_url.replace("sqlite+aiosqlite:///", "")) if db_url
+            else Path.home() / ".plecost" / "db" / "plecost.db"
+        )
         db_path.parent.mkdir(parents=True, exist_ok=True)
-    else:
-        if db_url.startswith("sqlite"):
-            db_path = Path(db_url.replace("sqlite+aiosqlite:///", ""))
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-        else:
-            console.print("[red]update-db only supports SQLite. For PostgreSQL use build-db and load manually.[/red]")
-            raise typer.Exit(1)
+        lock_path = db_path.with_suffix(".lock")
 
     try:
         uvloop = __import__("uvloop")
@@ -619,17 +291,58 @@ def update_db(
     except ImportError:
         pass
 
-    # AC-1 / G-024: acquire exclusive file lock to prevent concurrent update-db runs
-    lock_path = db_path.with_suffix(".lock")
+    # AC-1 / G-024: SQLite also keeps an exclusive file lock (PostgreSQL relies on the DB lease)
+    lock_file: IO[Any] | None = None
+    if lock_path is not None:
+        try:
+            lock_file = _acquire_db_lock(lock_path)
+        except RuntimeError as exc:
+            console.print(f"[red]Error: {exc}[/red]")
+            raise typer.Exit(1)
+    _enable_update_logging()
     try:
-        lock_file = _acquire_db_lock(lock_path)
-    except RuntimeError as exc:
+        res = asyncio.run(run_update(db_url, github_token, force_full))
+    except PlecostError as exc:
         console.print(f"[red]Error: {exc}[/red]")
         raise typer.Exit(1)
-    try:
-        asyncio.run(_update_db_async(db_path, github_token, force_full))
     finally:
-        _release_db_lock(lock_file, lock_path)
+        if lock_file is not None and lock_path is not None:
+            _release_db_lock(lock_file, lock_path)
+
+    if res.updated:
+        console.print(
+            f"[green]CVE database updated ({res.db_url_kind}): full_loaded={res.full_loaded}, "
+            f"patches={res.patches_applied}, upserted={res.upserted}, deleted={res.deleted}, "
+            f"last_patch={res.last_patch_date}[/green]"
+        )
+    else:
+        console.print("[green]CVE database is already up to date.[/green]")
+
+
+@app.command("db-status")
+def db_status_cmd(
+    db_url: str | None = typer.Option(
+        None, "--db-url", envvar="PLECOST_DB_URL", help="Database URL. Default: sqlite at ~/.plecost/db/plecost.db",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print the status as JSON"),
+) -> None:
+    """Show the state of the local CVE database."""
+    import dataclasses
+    import json
+
+    from plecost.database.update import db_status
+
+    status = asyncio.run(db_status(db_url))
+    if as_json:
+        typer.echo(json.dumps(dataclasses.asdict(status)))
+        return
+    if not status.available:
+        console.print(f"[yellow]CVE database not available: {status.error or 'empty'}[/yellow]")
+        return
+    console.print(
+        f"[green]CVE database available[/green]: {status.vuln_count} vulns, "
+        f"last_patch={status.last_patch_date}, index_checksum={status.index_checksum}"
+    )
 
 
 modules_app = typer.Typer(help="Manage scanner modules.")

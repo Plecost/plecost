@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
@@ -33,6 +34,13 @@ def make_engine(db_url: str) -> AsyncEngine:
     else:
         # AC-2: pool_pre_ping detects stale PostgreSQL connections before use
         kwargs["pool_pre_ping"] = True
+        if "+asyncpg" in db_url:
+            # PgBouncer transaction pooling: no prepared statements (SQLAlchemy's documented recipe)
+            kwargs["connect_args"] = {
+                "statement_cache_size": 0,
+                "prepared_statement_cache_size": 0,
+                "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4()}__",
+            }
         return create_async_engine(db_url, **kwargs)
 
 

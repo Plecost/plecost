@@ -12,3 +12,11 @@ class DatabaseNotFoundError(PlecostError):
 
 class HTTPError(PlecostError):
     """HTTP request failed."""
+
+
+class DatabaseUpdateError(PlecostError):
+    """The CVE database could not be updated."""
+
+
+class DatabaseLockedError(DatabaseUpdateError):
+    """Another update-db run holds the update lease."""

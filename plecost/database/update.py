@@ -1,0 +1,447 @@
+"""Library entry points to update and inspect the CVE database (SQLite or PostgreSQL)."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
+
+from plecost.database.downloader import (
+    download_full_json,
+    download_patch,
+    fetch_index,
+    fetch_remote_index_checksum,
+)
+from plecost.database.engine import make_engine, make_session_factory
+from plecost.database.local_patches import apply_local_corrections
+from plecost.database.models import (
+    Base,
+    DbMetadata,
+    NormalizedVuln,
+    PluginsWordlist,
+    ThemesWordlist,
+)
+from plecost.database.patch_applier import apply_patch, get_last_patch_date
+from plecost.exceptions import DatabaseLockedError, DatabaseUpdateError
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+logger = logging.getLogger(__name__)
+
+LOCK_KEY = "update_lock"
+LOCK_TTL = timedelta(minutes=30)
+DEFAULT_SQLITE_PATH = Path.home() / ".plecost" / "db" / "plecost.db"
+
+
+@dataclass
+class UpdateResult:
+    db_url_kind: str
+    updated: bool
+    full_loaded: bool
+    patches_applied: int
+    upserted: int
+    deleted: int
+    last_patch_date: str | None
+    index_checksum: str | None
+    plecost_version: str
+
+
+@dataclass
+class DbStatus:
+    available: bool
+    last_patch_date: str | None
+    index_checksum: str | None
+    vuln_count: int
+    error: str | None
+
+
+def _plecost_version() -> str:
+    try:
+        return version("plecost")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _resolve_db_url(db_url: str | None) -> tuple[str, str]:
+    """Return (url, kind) applying env/default; kind is 'sqlite' or 'postgresql'."""
+    url = db_url or os.environ.get("PLECOST_DB_URL") or f"sqlite+aiosqlite:///{DEFAULT_SQLITE_PATH}"
+    if url.startswith("sqlite+aiosqlite://"):
+        return url, "sqlite"
+    if url.startswith("postgresql"):
+        return url, "postgresql"
+    raise DatabaseUpdateError(
+        "Unsupported database URL: use 'sqlite+aiosqlite:///...' or 'postgresql+asyncpg://...'"
+    )
+
+
+def _sqlite_path(url: str) -> Path:
+    return Path(url.replace("sqlite+aiosqlite:///", "", 1))
+
+
+def _ts(moment: datetime) -> str:
+    # Fixed-width format so string comparison equals chronological comparison
+    return moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+async def _acquire_lease(sf: async_sessionmaker[AsyncSession]) -> str:
+    """Take the update lease atomically; return its expiry token. Short transactions only."""
+    now = datetime.now(UTC)
+    expiry = _ts(now + LOCK_TTL)
+    async with sf() as session:
+        session.add(DbMetadata(key=LOCK_KEY, value=expiry))
+        try:
+            await session.commit()
+            return expiry
+        except IntegrityError:
+            await session.rollback()
+    async with sf() as session:
+        res = await session.execute(
+            update(DbMetadata)
+            .where(DbMetadata.key == LOCK_KEY, DbMetadata.value < _ts(now))
+            .values(value=expiry)
+        )
+        await session.commit()
+        if res.rowcount != 1:  # type: ignore[attr-defined]
+            raise DatabaseLockedError("Another update is in progress (update lease is held).")
+    return expiry
+
+
+async def _release_lease(sf: async_sessionmaker[AsyncSession], expiry: str) -> None:
+    # Match our own expiry so we never delete a lease re-acquired by someone else after expiry
+    async with sf() as session:
+        await session.execute(
+            delete(DbMetadata).where(DbMetadata.key == LOCK_KEY, DbMetadata.value == expiry)
+        )
+        await session.commit()
+
+
+async def _apply_sqlite_migrations(conn: Any) -> None:
+    """Add columns introduced after the initial schema release (SQLite ALTER TABLE)."""
+    from sqlalchemy import text
+
+    migrations: list[tuple[str, str, str]] = [
+        # (table, column, column_definition)
+        ("themes_wordlist", "active_installs", "INTEGER DEFAULT 0"),
+    ]
+    for table, column, definition in migrations:
+        result = await conn.execute(text(f"PRAGMA table_info({table})"))
+        existing_columns = {row[1] for row in result.fetchall()}
+        if column not in existing_columns:
+            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+
+
+async def _get_metadata(sf: async_sessionmaker[AsyncSession], key: str) -> str | None:
+    async with sf() as session:
+        row = await session.get(DbMetadata, key)
+        return str(row.value) if row else None
+
+
+async def _set_metadata(sf: async_sessionmaker[AsyncSession], key: str, value: str) -> None:
+    async with sf() as session:
+        row = await session.get(DbMetadata, key)
+        if row:
+            row.value = value
+        else:
+            session.add(DbMetadata(key=key, value=value))
+        await session.commit()
+
+
+async def _sync_active_installs(sf: async_sessionmaker[AsyncSession]) -> None:
+    """
+    Populate active_installs for PluginsWordlist and ThemesWordlist by calling the
+    WordPress.org public API. Only updates slugs already present in the DB (AC-5).
+    If the API is unavailable, logs a warning and returns without crashing (AC-4).
+    Uses paginated requests (100 per page, max 50 pages) per AC-2/AC-8.
+    """
+    _MAX_PAGES = 50
+    _PER_PAGE = 100
+
+    async def _fetch_and_update(
+        client: httpx.AsyncClient,
+        session_factory: async_sessionmaker[AsyncSession],
+        api_url_template: str,
+        items_key: str,
+        model: type,
+    ) -> None:
+        """Paginate through WP.org API and update matching slugs in the DB."""
+        # Collect all (slug, active_installs) from the API
+        collected: dict[str, int] = {}
+        for page in range(1, _MAX_PAGES + 1):
+            url = api_url_template.format(page=page, per_page=_PER_PAGE)
+            try:
+                resp = await client.get(url, timeout=30.0)
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception:
+                # Partial failure: stop fetching more pages but keep what we have
+                break
+
+            items = data.get(items_key, [])
+            if not items:
+                break  # No more results
+
+            for item in items:
+                slug = item.get("slug", "")
+                installs = item.get("active_installs", 0)
+                if slug:
+                    collected[slug] = int(installs)
+
+            # If we got fewer items than requested, we've reached the last page
+            if len(items) < _PER_PAGE:
+                break
+
+        if not collected:
+            return
+
+        # Update only slugs that exist in the DB (AC-5)
+        async with session_factory() as session:
+            # Retrieve existing slugs from the DB
+            result = await session.execute(select(model.slug))  # type: ignore[attr-defined]
+            existing_slugs = {row[0] for row in result.fetchall()}
+
+            updates = {slug: installs for slug, installs in collected.items() if slug in existing_slugs}
+            if not updates:
+                return
+
+            # Batch update
+            for slug, installs in updates.items():
+                await session.execute(
+                    update(model).where(model.slug == slug).values(active_installs=installs)  # type: ignore[attr-defined]
+                )
+            await session.commit()
+
+    try:
+        async with httpx.AsyncClient() as client:
+            # Sync plugins
+            plugin_url = (
+                "https://api.wordpress.org/plugins/info/1.2/"
+                "?action=query_plugins"
+                "&request[fields][active_installs]=1"
+                "&request[per_page]={per_page}"
+                "&request[page]={page}"
+            )
+            await _fetch_and_update(client, sf, plugin_url, "plugins", PluginsWordlist)
+
+            # Sync themes
+            theme_url = (
+                "https://api.wordpress.org/themes/info/1.1/"
+                "?action=query_themes"
+                "&request[fields][active_installs]=1"
+                "&request[per_page]={per_page}"
+                "&request[page]={page}"
+            )
+            await _fetch_and_update(client, sf, theme_url, "themes", ThemesWordlist)
+
+    except Exception as exc:
+        logger.warning(f"could not sync active_installs from WP.org: {exc}")
+
+
+async def _clean_low_confidence_records(sf: async_sessionmaker[AsyncSession]) -> int:
+    """
+    Remove normalized_vulns records where match_confidence=0.5 and slug is not
+    in any known wordlist. These are fallback records from the old pipeline that
+    map CVEs to non-existent WordPress slugs, causing false positives.
+    Returns the number of records deleted.
+    """
+    async with sf() as session:
+        # Subquery: slugs present in either wordlist
+        known_slugs_q = (
+            select(PluginsWordlist.slug)
+            .union(select(ThemesWordlist.slug))
+        )
+        # Count before delete (rowcount from async delete is not reliably typed)
+        count_result = await session.execute(
+            select(NormalizedVuln).where(
+                NormalizedVuln.match_confidence == 0.5,
+                NormalizedVuln.slug.notin_(known_slugs_q),
+            )
+        )
+        to_delete = count_result.scalars().all()
+        deleted = len(to_delete)
+        await session.execute(
+            delete(NormalizedVuln).where(
+                NormalizedVuln.match_confidence == 0.5,
+                NormalizedVuln.slug.notin_(known_slugs_q),
+            )
+        )
+        await session.commit()
+        return deleted
+
+
+async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
+    """Update has_exploit=True for CVEs listed in the CISA Known Exploited Vulnerabilities catalog.
+
+    AC-3 / G-004: Called after _sync_active_installs at the end of update_db.
+    If the CISA API is unavailable, a warning is printed and the function returns
+    without crashing.
+    """
+    
+    _KEV_URL = (
+        "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+            resp = await client.get(_KEV_URL)
+            resp.raise_for_status()
+            data = resp.json()
+        kev_ids: set[str] = {v["cveID"] for v in data.get("vulnerabilities", []) if v.get("cveID")}
+        if not kev_ids:
+            logger.info("CISA KEV: empty catalog, nothing to mark.")
+            return
+        async with sf() as session:
+            result = await session.execute(
+                update(NormalizedVuln)
+                .where(NormalizedVuln.cve_id.in_(kev_ids))
+                .values(has_exploit=True)
+            )
+            await session.commit()
+            count = result.rowcount  # type: ignore[attr-defined]
+        if count > 0:
+            logger.info(f"CISA KEV: {count} CVE(s) marked as has_exploit=True")
+        else:
+            logger.info("CISA KEV: no matching CVEs in local DB")
+    except Exception as exc:
+        logger.warning(f"CISA KEV sync failed: {exc}")
+
+
+
+
+async def update_db(
+    db_url: str | None = None,
+    github_token: str | None = None,
+    force_full: bool = False,
+) -> UpdateResult:
+    """Download and apply CVE database patches from GitHub releases.
+
+    db_url defaults to env PLECOST_DB_URL, then ~/.plecost/db/plecost.db;
+    github_token defaults to env GITHUB_TOKEN. Raises DatabaseUpdateError
+    (DatabaseLockedError when another update holds the lease).
+    """
+    url, kind = _resolve_db_url(db_url)
+    token = github_token or os.environ.get("GITHUB_TOKEN")
+    if kind == "sqlite":
+        _sqlite_path(url).parent.mkdir(parents=True, exist_ok=True)
+
+    engine = make_engine(url)
+    result = UpdateResult(kind, False, False, 0, 0, 0, None, None, _plecost_version())
+    try:
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+                if kind == "sqlite":
+                    await _apply_sqlite_migrations(conn)
+        except Exception as exc:
+            raise DatabaseUpdateError(f"Cannot initialise the database schema: {exc}") from exc
+        sf = make_session_factory(engine)
+
+        lease = await _acquire_lease(sf)
+        try:
+            await _run_update(sf, token, force_full, result)
+        except DatabaseUpdateError:
+            raise
+        except Exception as exc:
+            raise DatabaseUpdateError(f"Database update failed: {exc}") from exc
+        finally:
+            await _release_lease(sf, lease)
+    finally:
+        await engine.dispose()
+    return result
+
+
+async def _run_update(
+    sf: async_sessionmaker[AsyncSession], token: str | None, force_full: bool, result: UpdateResult
+) -> None:
+    cleaned = await _clean_low_confidence_records(sf)
+    if cleaned > 0:
+        logger.info("Cleaned %d low-confidence records from previous pipeline.", cleaned)
+
+    try:
+        remote_checksum = await fetch_remote_index_checksum(token)
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        if code == 404:
+            msg = "CVE patch database not found on GitHub (the 'db-patches' release may not exist)."
+        elif code == 401:
+            msg = "GitHub authentication failed (401). Check the GitHub token."
+        else:
+            msg = f"GitHub returned {code}."
+        raise DatabaseUpdateError(msg) from e
+    except httpx.HTTPError as e:
+        raise DatabaseUpdateError(f"Cannot reach GitHub releases: {e}") from e
+
+    result.index_checksum = remote_checksum
+    result.last_patch_date = await get_last_patch_date(sf)
+    if await _get_metadata(sf, "index_checksum") == remote_checksum and not force_full:
+        logger.info("CVE database is already up to date.")
+        return
+
+    if result.last_patch_date is None or force_full:
+        logger.info("First run: downloading full CVE database (~50 MB)...")
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+        try:
+            await download_full_json(tmp_path, token)
+            patch_data = json.loads(tmp_path.read_text(encoding="utf-8"))
+            upserted, deleted = await apply_patch(patch_data, sf)
+        finally:
+            tmp_path.unlink(missing_ok=True)
+        result.full_loaded = True
+        result.upserted += upserted
+        result.deleted += deleted
+        logger.info("Full database loaded: %d CVEs upserted, %d removed.", upserted, deleted)
+
+    index = await fetch_index(token)
+    raw_patches = index.get("patches")
+    patch_list: list[Any] = list(raw_patches) if isinstance(raw_patches, list) else []
+    last_patch_date = await get_last_patch_date(sf) or "0000-00-00"
+    missing = [p for p in patch_list if isinstance(p, dict) and str(p.get("date", "")) > last_patch_date]
+    for info in sorted(missing, key=lambda x: str(x.get("date", ""))):
+        patch_data = await download_patch(str(info["url"]), str(info["sha256"]), token)
+        upserted, deleted = await apply_patch(patch_data, sf)
+        result.patches_applied += 1
+        result.upserted += upserted
+        result.deleted += deleted
+        logger.info("Patch %s: %d upserted, %d removed", info["date"], upserted, deleted)
+
+    upserted_c, deleted_c = await apply_local_corrections(sf)
+    if upserted_c or deleted_c:
+        logger.info("Local corrections applied: %d upserted, %d corrected.", upserted_c, deleted_c)
+
+    await _set_metadata(sf, "index_checksum", remote_checksum)
+    logger.info("Syncing plugin/theme popularity from WP.org...")
+    await _sync_active_installs(sf)
+    logger.info("Syncing CISA Known Exploited Vulnerabilities...")
+    await _sync_cisa_kev(sf)
+
+    result.updated = True
+    result.last_patch_date = await get_last_patch_date(sf)
+
+
+async def db_status(db_url: str | None = None) -> DbStatus:
+    """Report the state of the local CVE database. Never raises for a missing/empty DB."""
+    try:
+        url, kind = _resolve_db_url(db_url)
+        if kind == "sqlite" and not _sqlite_path(url).is_file():
+            return DbStatus(False, None, None, 0, "Database file not found")
+        engine = make_engine(url)
+        try:
+            sf = make_session_factory(engine)
+            async with sf() as session:
+                count = (await session.execute(select(func.count()).select_from(NormalizedVuln))).scalar_one()
+            last = await get_last_patch_date(sf)
+            checksum = await _get_metadata(sf, "index_checksum")
+        finally:
+            await engine.dispose()
+    except Exception as exc:
+        return DbStatus(False, None, None, 0, str(exc))
+    return DbStatus(count > 0 or last is not None, last, checksum, int(count), None)
