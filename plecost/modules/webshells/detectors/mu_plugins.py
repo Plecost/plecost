@@ -42,7 +42,7 @@ async def _confirm_china_chopper(
         # Payload 1: PHP executes strrev() → produces the forward nonce
         direct_payload = f'printf(strrev("{reversed_nonce}"));'
         try:
-            r = await http.post(url, data={param: direct_payload})
+            r = await http.post(url, data={param: direct_payload}, anonymous=True)
             if nonce in r.text:
                 return (True, param)
         except Exception:
@@ -52,7 +52,7 @@ async def _confirm_china_chopper(
         b64_inner = base64.b64encode(direct_payload.encode()).decode()
         b64_payload = f'eval(base64_decode("{b64_inner}"));'
         try:
-            r = await http.post(url, data={param: b64_payload})
+            r = await http.post(url, data={param: b64_payload}, anonymous=True)
             if nonce in r.text:
                 return (True, param)
         except Exception:
@@ -105,7 +105,7 @@ class MuPluginsDetector(BaseDetector):
             async with sem:
                 try:
                     url = ctx.url + _MU_PLUGINS_BASE + name
-                    r = await http.get(url)
+                    r = await http.get(url, anonymous=True)
                     if r.status_code != 200:
                         return
 

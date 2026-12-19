@@ -53,7 +53,7 @@ class ChecksumsDetector(BaseDetector):
             async with sem:
                 try:
                     url = ctx.url + "/" + file_path
-                    r = await http.get(url)
+                    r = await http.get(url, anonymous=True)
                     if r.status_code != 200:
                         return
                     actual_md5 = hashlib.md5(r.content).hexdigest()

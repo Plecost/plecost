@@ -42,7 +42,7 @@ class UploadsPhpDetector(BaseDetector):
             async with sem:
                 try:
                     url = ctx.url + path
-                    r = await http.get(url)
+                    r = await http.get(url, anonymous=True)
                     if r.status_code != 200:
                         return
                     if catch_all_size is not None:

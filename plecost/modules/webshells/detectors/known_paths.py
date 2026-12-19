@@ -34,7 +34,7 @@ class KnownPathsDetector(BaseDetector):
     ) -> list[Finding]:
         # Preflight: detect catch-all sites (return 200 for everything)
         try:
-            r = await http.get(ctx.url + _PREFLIGHT_PATH)
+            r = await http.get(ctx.url + _PREFLIGHT_PATH, anonymous=True)
             if r.status_code == 200:
                 return []  # catch-all — skip to avoid mass false positives
         except Exception:
@@ -59,7 +59,7 @@ class KnownPathsDetector(BaseDetector):
                     if any(path.startswith(d) for d in _CORE_WP_DIRS):
                         return
                     url = ctx.url + path
-                    r = await http.get(url)
+                    r = await http.get(url, anonymous=True)
                     if r.status_code != 200:
                         return
                     ct = r.headers.get("content-type", "").split(";")[0].strip().lower()

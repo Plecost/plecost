@@ -181,7 +181,10 @@ class PlecostHTTPClient:
         self.out_of_scope: dict[str, str] = {}  # host -> url of the first request refused by --scope
         # Request shaping. User headers go only to the target host or --scope hosts; Host, SNI and
         # Cookie only to the target host itself (cookies: subdomains do NOT get them).
-        self._target = _norm_host(httpx.URL(opts.url).host)
+        target_url = httpx.URL(opts.url)
+        self._target = _norm_host(target_url.host)
+        self._scheme = target_url.scheme
+        self._port = target_url.port  # None = the scheme's default
         self._scope = [_norm_host(h) for h in opts.scope]
         self._user_headers: dict[str, str] = {}
         self._vhost: str | None = None
@@ -211,15 +214,19 @@ class PlecostHTTPClient:
     def _allowed(self, host: str) -> bool:
         return not self._scope or host == self._target or self._in_scope(host)
 
-    def _shape(self, request: httpx.Request, skip: set[str]) -> None:
+    def _shape(self, request: httpx.Request, skip: set[str], anonymous: bool = False) -> None:
         """Apply (target/scope hop) or strip (any other host) the user's headers, Host, SNI, cookie.
 
         httpx copies headers and extensions to the next redirect hop and only drops
-        Authorization itself, so every hop is shaped here.
+        Authorization itself, so every hop is shaped here. User headers, --http-auth and --cookie
+        need the target's scheme and port too (no https -> http downgrade leak); a scope host
+        needs the target's scheme. anonymous=True sends none of them (Host/SNI still apply).
         """
         host = _norm_host(request.url.host)
         is_target = host == self._target
-        trusted = is_target or (bool(self._scope) and self._in_scope(host))
+        same_origin = is_target and request.url.scheme == self._scheme and request.url.port == self._port
+        in_scope = not is_target and bool(self._scope) and self._in_scope(host) and request.url.scheme == self._scheme
+        trusted = not anonymous and (same_origin or in_scope)
         for name, value in self._user_headers.items():
             if name in skip:
                 continue
@@ -232,7 +239,7 @@ class PlecostHTTPClient:
                 else:
                     request.headers[name] = default
         if self._cookie is not None and "cookie" not in skip:
-            if is_target:
+            if same_origin and not anonymous:
                 request.headers["cookie"] = self._cookie
             elif request.headers.get("cookie") == self._cookie:
                 request.headers.pop("cookie", None)
@@ -304,19 +311,26 @@ class PlecostHTTPClient:
         await self._stealth_delay()
         cap = self._opts.max_response_bytes
         follow = kwargs.pop("follow_redirects", self._opts.follow_redirects)
-        send_kwargs = {"auth": kwargs.pop("auth")} if "auth" in kwargs else {}
+        anonymous = bool(kwargs.pop("anonymous", False))
+        auth = kwargs.pop("auth", None)
         skip = {str(k).lower() for k in (kwargs.get("headers") or {})}  # per-request headers win
         request = self._client.build_request(method, url, **kwargs)
+        origin = (request.url.scheme, _norm_host(request.url.host), request.url.port)
         for _ in range(MAX_REDIRECTS + 1):
             host = _norm_host(request.url.host)
             if not self._allowed(host):  # only reachable on the first hop: redirects are checked below
                 self.out_of_scope.setdefault(host, str(request.url))
                 raise OutOfScopeError(f"host {host} is outside --scope", request=request)
-            self._shape(request, skip)
+            if anonymous:
+                request.headers.pop("cookie", None)  # build_request / httpx redirects merge the shared jar
+            self._shape(request, skip, anonymous)
             if self._limiter is not None:
                 await self._limiter.acquire()
             await self._guard(request)
             try:
+                # Credentials only on hops with the original scheme, host and port.
+                hop = (request.url.scheme, host, request.url.port)
+                send_kwargs: dict[str, Any] = {"auth": auth} if auth is not None and hop == origin else {}
                 r = await self._client.send(request, stream=True, follow_redirects=False, **send_kwargs)
             except BlockedDestinationError:
                 self._record_blocked(request)

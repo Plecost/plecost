@@ -76,7 +76,7 @@ class ResponseFingerprintDetector(BaseDetector):
     ) -> list[Finding]:
         # Preflight: detect catch-all sites
         try:
-            r = await http.get(ctx.url + _PREFLIGHT_PATH)
+            r = await http.get(ctx.url + _PREFLIGHT_PATH, anonymous=True)
             if r.status_code == 200:
                 return []
         except Exception:
@@ -99,7 +99,7 @@ class ResponseFingerprintDetector(BaseDetector):
             async with sem:
                 try:
                     url = ctx.url + path
-                    r = await http.get(url)
+                    r = await http.get(url, anonymous=True)
                     if r.status_code != 200:
                         return
                     ct = r.headers.get("content-type", "").split(";")[0].strip().lower()
