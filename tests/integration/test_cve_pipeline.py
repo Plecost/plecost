@@ -189,3 +189,22 @@ async def test_rejected_cve_suppresses_finding(cve_db_with_rejected):
     assert len(cve_findings) == 0, (
         "Rejected CVE must not produce a finding in the scan output"
     )
+
+
+@respx.mock
+async def test_clean_target_has_no_vulns_and_no_cve_findings(cve_db_path):
+    """Installed 8.5.0 is outside the 8.0.0-8.3.0 range: no PC-CVE finding and plugins[].vulns is empty."""
+    respx.get("https://wp.test/").mock(
+        return_value=httpx.Response(200, text=WP_PAGE_WITH_WOOCOMMERCE.replace("ver=8.1.0", "ver=8.5.0"))
+    )
+    respx.get("https://wp.test/wp-content/plugins/woocommerce/readme.txt").mock(
+        return_value=httpx.Response(200, text=WOOCOMMERCE_README.replace("8.1.0", "8.5.0"))
+    )
+    respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+    result = await Scanner(ScanOptions(
+        url="https://wp.test", modules=["fingerprint", "plugins", "cves"], db_url=cve_db_path,
+    )).run()
+    woo = next(p for p in result.plugins if p.slug == "woocommerce")
+    assert woo.version == "8.5.0"
+    assert woo.vulns == []
+    assert not [f for f in result.findings if f.id.startswith("PC-CVE-")]

@@ -710,9 +710,9 @@
       "remediation": "Aportar una lista con --brute-force-defaults o --brute-force-wordlist."
     },
     "pc_pre_002": {
-      "title": "Falló la verificación del certificado SSL: se reintenta sin verificar",
-      "description": "El objetivo tiene un certificado SSL/TLS que no se pudo verificar. Plecost reintenta automáticamente sin verificación SSL.",
-      "remediation": "El certificado del sitio no es de confianza para el almacén de CA del sistema. Usa --no-verify-ssl para silenciar este aviso."
+      "title": "Falló la verificación del certificado SSL",
+      "description": "El objetivo tiene un certificado SSL/TLS que no se pudo verificar. Plecost reintenta sin verificación SSL, salvo que haya credenciales, cookies o cabeceras personalizadas: entonces no reintenta y el escaneo se detiene, para no enviarlas sin verificar.",
+      "remediation": "El certificado del sitio no es de confianza para el almacén de CA del sistema. Arregla el certificado, o usa --no-verify-ssl de forma explícita para escanear sin verificar (y permitir enviar credenciales o cabeceras sin verificar)."
     },
     "pc_thm_001": {
       "title": "Versión del tema divulgada",

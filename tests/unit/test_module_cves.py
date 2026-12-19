@@ -164,3 +164,29 @@ async def test_description_trailing_period_not_doubled(ctx_with_plugins):
     f = next(f for f in ctx_with_plugins.findings if f.id == "PC-CVE-CVE-2024-1234")
     assert f.description.startswith("Stored XSS in the settings page. ")
     assert ".." not in f.description
+
+
+async def test_vulns_list_only_versions_affecting_installed(ctx_with_plugins):
+    """plugin.vulns mirrors store.find() (installed version), never find_all_by_slug()."""
+    store = MagicMock(spec=CVEStore)
+    store.get_rejected_ids = AsyncMock(return_value=set())
+    store.get_epss = AsyncMock(return_value={})
+    store.find = AsyncMock(return_value=[])
+    store.find_all_by_slug = AsyncMock(return_value=[_make_vuln()])
+    await CVEsModule(store).run(ctx_with_plugins, None)
+    assert ctx_with_plugins.plugins[0].vulns == []
+    assert not [f for f in ctx_with_plugins.findings if f.id.startswith("PC-CVE-")]
+
+
+async def test_vulns_list_all_known_when_version_unknown():
+    ctx = ScanContext(ScanOptions(url="https://example.com"))
+    ctx.is_wordpress = True
+    ctx.add_plugin(Plugin("woocommerce", None, None, "/wp-content/plugins/woocommerce/"))
+    store = MagicMock(spec=CVEStore)
+    store.get_rejected_ids = AsyncMock(return_value=set())
+    store.get_epss = AsyncMock(return_value={})
+    store.find = AsyncMock(return_value=[])
+    store.find_all_by_slug = AsyncMock(return_value=[_make_vuln()])
+    await CVEsModule(store).run(ctx, None)
+    assert len(ctx.plugins[0].vulns) == 1
+    assert ctx.findings == []

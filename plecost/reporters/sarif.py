@@ -20,9 +20,9 @@ _MESSAGE_CAP = 2000
 
 
 def is_partial(result: ScanResult) -> bool:
-    """True when the target was not fully scanned (blocked, blocked pre-flight or timed out)."""
+    """True when the target was not fully scanned (blocked, blocked or out-of-scope pre-flight, or timed out)."""
     return result.blocked or result.timed_out or any(
-        e.module == "pre-flight" and e.kind == "blocked" for e in result.errors
+        e.module == "pre-flight" and e.kind in ("blocked", "out_of_scope") for e in result.errors
     )
 
 

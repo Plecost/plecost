@@ -652,10 +652,10 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "remediation_id": "REM-PRE-001",
     },
     "PC-PRE-002": {
-        "title": "SSL certificate verification failed - retrying without verification",
+        "title": "SSL certificate verification failed",
         "severity": "INFO",
-        "description": "The target has an SSL/TLS certificate that could not be verified. Plecost automatically retries with SSL verification disabled.",
-        "remediation": "The site's certificate is not trusted by the system CA bundle. Use --no-verify-ssl explicitly to suppress this notice.",
+        "description": "The target has an SSL/TLS certificate that could not be verified. Plecost retries with SSL verification disabled, unless credentials, cookies or custom headers are set: then it does not retry and the scan stops, so they are never sent unverified.",
+        "remediation": "The site's certificate is not trusted by the system CA bundle. Fix the certificate, or pass --no-verify-ssl explicitly to scan without verification (and to allow credentials or headers to be sent unverified).",
         "references": [],
         "remediation_id": "REM-PRE-002",
     },

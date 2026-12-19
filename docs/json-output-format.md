@@ -285,7 +285,7 @@ Plugin {
   url:            string        -- Direct URL to the plugin directory on the target.
   outdated:       boolean       -- Always false in current release (reserved).
   abandoned:      boolean       -- Always false in current release (reserved).
-  vulns:          PluginVuln[]  -- All known CVEs for this plugin (regardless of installed version).
+  vulns:          PluginVuln[]  -- CVEs affecting the installed version (all known CVEs for the slug only when version is null).
 }
 ```
 
@@ -309,10 +309,10 @@ PluginVuln {
 
 #### Relationship between `plugins[].vulns` and `findings[]`
 
-- `plugins[].vulns` — **all CVEs** for the plugin slug, regardless of whether the installed version is affected. Use this to show the full vulnerability history of a component.
-- `findings[]` (module `cves`) — **only CVEs that affect the detected installed version**. Use this to identify what needs immediate remediation.
+- `plugins[].vulns` — **only CVEs whose range covers the installed version** (the same set that produces the `PC-CVE-*` findings).
+- `findings[]` (module `cves`) — the same CVEs as findings, with severity and remediation.
 
-If `version == null`, no CVE findings are emitted for that plugin (version matching is not possible), but `vulns` is still populated with all known CVEs.
+If `version == null`, no CVE findings are emitted for that plugin (version matching is not possible), and `vulns` lists all known CVEs for the slug so the user can judge manually.
 
 ---
 
@@ -329,7 +329,7 @@ Theme {
 }
 ```
 
-> Themes do **not** have a `vulns` array. CVE findings for themes appear only in `findings[]` with `module == "cves"` and evidence `software` matching the theme slug.
+> Theme CVE findings appear in `findings[]` with `module == "cves"` and evidence `software` matching the theme slug.
 
 ---
 

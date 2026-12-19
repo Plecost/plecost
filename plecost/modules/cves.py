@@ -35,18 +35,20 @@ class CVEsModule(ScanModule):
                 matches.append((vuln, ctx.wordpress_version))
         # Check plugins
         for plugin in ctx.plugins:
-            all_vulns = await self._store.find_all_by_slug("plugin", plugin.slug, rejected_ids)
-            plugin.vulns = [self._to_plugin_vuln(v) for v in all_vulns]
             if plugin.version:
-                for vuln in await self._store.find("plugin", plugin.slug, plugin.version, rejected_ids):
-                    matches.append((vuln, plugin.version))
+                affecting = await self._store.find("plugin", plugin.slug, plugin.version, rejected_ids)
+                matches.extend((vuln, plugin.version) for vuln in affecting)
+            else:  # unknown version: cannot match, list every known CVE (documented behaviour)
+                affecting = await self._store.find_all_by_slug("plugin", plugin.slug, rejected_ids)
+            plugin.vulns = [self._to_plugin_vuln(v) for v in affecting]
         # AC-9: Check themes (both vuln list and findings)
         for theme in ctx.themes:
-            all_vulns = await self._store.find_all_by_slug("theme", theme.slug, rejected_ids)
-            theme.vulns = [self._to_plugin_vuln(v) for v in all_vulns]
             if theme.version:
-                for vuln in await self._store.find("theme", theme.slug, theme.version, rejected_ids):
-                    matches.append((vuln, theme.version))
+                affecting = await self._store.find("theme", theme.slug, theme.version, rejected_ids)
+                matches.extend((vuln, theme.version) for vuln in affecting)
+            else:  # unknown version: cannot match, list every known CVE (documented behaviour)
+                affecting = await self._store.find_all_by_slug("theme", theme.slug, rejected_ids)
+            theme.vulns = [self._to_plugin_vuln(v) for v in affecting]
         epss = await self._store.get_epss(sorted({v.cve_id for v, _ in matches if v.cve_id.startswith("CVE-")}))
         for vuln, installed in matches:
             ctx.add_finding(self._make_finding(vuln, installed, epss.get(vuln.cve_id)))

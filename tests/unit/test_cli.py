@@ -262,6 +262,15 @@ def test_exit_codes():
     assert _scan(["https://a.com"], sev="HIGH", timed_out=True).exit_code == 1
 
 
+def test_exit_3_on_out_of_scope_preflight_error():
+    from plecost.models import ScanError
+
+    err = ScanError("pre-flight", "https://a.com", "outside --scope", "out_of_scope")
+    assert _scan(["https://a.com"], errors=[err]).exit_code == 3
+    other = ScanError("plugins", "https://a.com", "boom", "network")
+    assert _scan(["https://a.com"], errors=[other]).exit_code == 0
+
+
 def test_exit_2_on_usage_errors(tmp_path):
     empty = tmp_path / "t.txt"
     empty.write_text("# nothing\n")
