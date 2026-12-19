@@ -6,6 +6,7 @@ import re
 from functools import lru_cache
 from importlib import resources
 from typing import TYPE_CHECKING
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -63,6 +64,20 @@ def _rest_namespaces() -> dict[str, str]:
     except (OSError, ValueError):
         return {}
     return {k: v for k, v in ns.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(ns, dict) else {}
+
+
+def _bare_host(h: str | None) -> str:
+    return (h or "").lower().removeprefix("www.")
+
+
+def _same_site_redirect(url: str, location: str | None) -> str | None:
+    """Absolute target of a redirect worth following, or None for a miss (trailing slash, homepage, other host)."""
+    if not location:
+        return None
+    src, dst = urlsplit(url), urlsplit(urljoin(url, location))
+    if _bare_host(src.hostname) != _bare_host(dst.hostname) or dst.path in ("", "/", src.path + "/"):
+        return None
+    return dst.geturl()
 
 
 def _readme_version(text: str) -> str | None:
@@ -210,7 +225,15 @@ class PluginsModule(ScanModule):
         async def probe_readme(slug: str) -> httpx.Response | None:
             """First readme answer that is a hit, trying each case variant (extra requests only on misses)."""
             for name in _README_NAMES:
-                r = await http.get(f"{plugins_url}/{slug}/{name}")
+                url = f"{plugins_url}/{slug}/{name}"
+                r = await http.get(url, follow_redirects=False)
+                if r.status_code in (301, 302, 303, 307, 308):
+                    # A plain-permalink WordPress redirects every miss to "<path>/" then to the homepage:
+                    # that chain is a miss. Any other same-host redirect (http->https, www) is followed once.
+                    target = _same_site_redirect(url, r.headers.get("location"))
+                    if target is None:
+                        continue
+                    r = await http.get(target, follow_redirects=False)
                 if is_hit(r):
                     return r
             return None
