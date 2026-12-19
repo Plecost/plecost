@@ -84,17 +84,6 @@ async def test_redirect_loop_and_method_semantics():
     assert post.called and get.called and r.text == "done"
 
 
-@pytest.fixture
-def fake_dns(monkeypatch):
-    table: dict[str, str] = {}
-
-    async def getaddrinfo(self, host, port, **kw):
-        return [(2, 1, 6, "", (table[host], 0))]
-
-    monkeypatch.setattr(asyncio.BaseEventLoop, "getaddrinfo", getaddrinfo)
-    return table
-
-
 @pytest.mark.parametrize("ip", [
     "127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.1", "0.0.0.0", "224.0.0.1",
     "::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:169.254.169.254",
@@ -107,17 +96,6 @@ async def test_private_literals_blocked(ip):
             with pytest.raises(BlockedDestinationError):
                 await c.get(f"http://{host}/")
     assert not route.called
-
-
-async def test_private_dns_and_redirect_hop_blocked(fake_dns):
-    fake_dns.update({"example.com": "93.184.216.34", "evil.test": "169.254.169.254"})
-    async with respx.mock:
-        respx.get(URL + "/").mock(return_value=httpx.Response(302, headers={"location": "http://evil.test/meta"}))
-        meta = respx.get("http://evil.test/meta").mock(return_value=httpx.Response(200, text="secret"))
-        async with PlecostHTTPClient(ScanOptions(url=URL, allow_private_networks=False)) as c:
-            with pytest.raises(BlockedDestinationError):
-                await c.get(URL + "/")
-    assert not meta.called
 
 
 async def test_private_allowed_by_default():

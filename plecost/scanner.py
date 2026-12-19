@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 from plecost.exceptions import DatabaseNotFoundError
 from plecost.engine.context import ScanContext
-from plecost.engine.http_client import PlecostHTTPClient
+from plecost.engine.http_client import BlockedDestinationError, PlecostHTTPClient
 from plecost.engine.scheduler import Scheduler
 from plecost.models import Finding, ScanOptions, ScanResult, ScanSummary, Severity
 from plecost.modules.auth import AuthModule
@@ -262,6 +262,10 @@ class Scanner:
                     module="pre-flight",
                 ))
                 return True
+        except BlockedDestinationError as e:
+            # Not an HTTP 403: ctx.blocked stays False; returning True only skips the scheduler.
+            ctx.add_error("pre-flight", ctx.url, str(e), "blocked")
+            return True
         except (_httpx.ConnectError, _httpx.TransportError) as e:
             err = str(e).lower()
             if any(kw in err for kw in ("ssl", "tls", "certificate")):
