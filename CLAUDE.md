@@ -11,8 +11,8 @@ pip install -e ".[dev,postgres]"  # include asyncpg for PostgreSQL
 
 ## Development Commands
 ```bash
-python3 -m pytest tests/unit tests/integration tests/contract tests/property -v
-python3 -m pytest tests/unit tests/integration tests/contract tests/property --cov=plecost --cov-fail-under=75
+.venv/bin/python -m pytest tests/unit tests/integration tests/contract tests/property -v
+.venv/bin/python -m pytest tests/unit tests/integration tests/contract tests/property --cov=plecost --cov-fail-under=75
 python3 -m ruff check plecost/ --fix
 python3 -m mypy plecost/ --ignore-missing-imports
 ```
@@ -31,7 +31,7 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 - `ScanContext` has no locks — asyncio is single-threaded; list `.append()` is safe without synchronization
 
 ## Architecture
-- `plecost/cli.py` — Typer entrypoint; commands: `scan`, `explain`, `update-db`, `build-db`, `sync-db`, `modules`
+- `plecost/cli.py` — Typer entrypoint; commands: `scan`, `explain`, `update-db`, `db-status`, `modules` (build/sync of the CVE DB lives in the sibling repo plecost-db)
 - `plecost/scanner.py` — `Scanner.run()` and `Scanner.run_many()` (public API for use as a library)
 - `plecost/engine/` — `http_client.py` (httpx async), `context.py` (shared state), `scheduler.py` (async dependency graph)
 - `plecost/modules/` — 19 detection modules; each extends `ScanModule` with `name`, `depends_on`, `async run()`
@@ -55,7 +55,9 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 ```
 
 ## Python Environment
-- Always use `python3 -m pytest` (not bare `pytest`) — multiple Python versions on this system
+- Always use `.venv/bin/python -m pytest` — system `python3` is 3.10 and the project needs >=3.11
+- Strict typing: `make typecheck PYTHON=.venv/bin/python` (mypy --strict on public API + engine + database; zero type: ignore)
+- PostgreSQL tests run only with `PLECOST_TEST_PG_URL` (throwaway DB, tables are dropped); test through PgBouncer transaction mode
 - Pyright reports false positives everywhere (unused imports, undefined variables in local imports, unused params in test mocks) — ignore them, ruff is the authoritative linter
 - `python3 -m plecost` works via `plecost/__main__.py` → `plecost.cli:app`
 - `tests/unit/test_i18n.py::test_t_returns_spanish_string` has a pre-existing failure — not a regression, ignore it when checking suite results
@@ -80,10 +82,10 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 ## CVE Database
 - Local DB: `~/.plecost/db/plecost.db` (SQLite, SQLAlchemy async)
 - `PluginsWordlist.active_installs` + `ThemesWordlist.active_installs` — populated from WordPress.org API; existing DBs older than the `ThemesWordlist` schema change need `plecost update-db`
-- `plecost build-db` — full build from NVD (maintainers, one-time)
 - `plecost update-db` — incremental JSON patch system: checks index.checksum first, downloads only missing daily patches; first run downloads full.json
-- `plecost sync-db` — incremental sync from `db_metadata.last_nvd_sync` (daily GitHub Action)
-- `plecost sync-db --output-patch patch-YYYY-MM-DD.json` — also writes daily JSON patch file (used by CI)
+- Library API: `await update_db(db_url)` / `await db_status(db_url)`; works on SQLite and PostgreSQL (lease row `update_lock` in db_metadata, no advisory locks: PgBouncer)
+- Patches are produced by plecost-db `sync-feed` (NVD JSON 2.0 data feeds; NVD stopped CPE enrichment on 2026-04-15, so slug/version come from references + description)
+- `module_options["plugins"]["wporg_check"]="false"` disables the api.wordpress.org closed/listed check (sets `Plugin.wporg_status`)
 - NVD API rate limit: 6s between requests without API key; use `NVD_API_KEY` env var for higher limit
 - Patch files on GitHub: release tag `db-patches` — `index.json`, `full.json`, `patch-YYYY-MM-DD.json`
 - Architecture docs: `docs/cve-patch-system/`
@@ -119,10 +121,9 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - Test Docker WordPress: `docker-compose -f docker-compose.test.yml up -d` (port 8765)
 
 ## Environment Variables
-- `PLECOST_DB_URL` — database URL for `update-db`, `build-db`, `sync-db`
+- `PLECOST_DB_URL` — database URL for `update-db`, `db-status` and scans
 - `PLECOST_TIMEOUT` — request timeout for `scan`
 - `PLECOST_OUTPUT` — output file path for `scan`
-- `NVD_API_KEY` — NVD API key (higher rate limit for `build-db`/`sync-db`)
 - `GITHUB_TOKEN` — GitHub token for `update-db` downloads (avoids rate limiting)
 
 ## Pre-flight Check
@@ -218,7 +219,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 
 ## WordPress Version
 - `KNOWN_LATEST_VERSION` en `wp_hardening.py` es un literal hardcodeado con fecha — verificar con `curl -s https://api.wordpress.org/core/version-check/1.7/ | python3 -c "import json,sys;print(json.load(sys.stdin)['offers'][0]['version'])"` antes de actualizar
-- Versión más reciente verificada a 2026-05-24: `6.8.1` (confirmar antes de usar)
+- `update-db` guarda la última versión en db_metadata `wp_latest_version`; el literal es solo respaldo (7.2 a 2026-12-19)
 
 ## Scoring de Hallazgos
 - NO elevar severidad de un webshell sospechoso basándose en CVEs de otros plugins del mismo sitio — es correlación espuria que genera HIGH engañosos sobre archivos legítimos
