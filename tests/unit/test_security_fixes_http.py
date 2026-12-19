@@ -167,3 +167,20 @@ async def test_anonymous_request_still_uses_the_vhost(vhost):
         async with PlecostHTTPClient(opts) as client:
             await client.get("https://example.com/p", anonymous=True)
     assert route.calls[0].request.headers["host"] == vhost
+
+
+async def test_anonymous_request_keeps_http_auth_on_target_origin_only():
+    """--http-auth is transport auth: anonymous probes keep it on the target, never elsewhere."""
+    opts = ScanOptions(url="https://example.com",
+                       headers={"Authorization": _basic("u", "p"), "X-Token": "t0k"})
+    async with respx.mock:
+        respx.get("https://example.com/p").mock(
+            return_value=httpx.Response(302, headers={"location": "https://evil.example/x"}))
+        target = respx.get("https://example.com/q").mock(return_value=httpx.Response(200))
+        evil = respx.get("https://evil.example/x").mock(return_value=httpx.Response(200))
+        async with PlecostHTTPClient(opts) as client:
+            await client.get("https://example.com/q", anonymous=True)
+            await client.get("https://example.com/p", anonymous=True)
+    anon = target.calls[0].request.headers
+    assert anon["authorization"] == _basic("u", "p") and "x-token" not in anon
+    assert "authorization" not in evil.calls[0].request.headers

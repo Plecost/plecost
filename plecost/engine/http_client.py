@@ -230,7 +230,9 @@ class PlecostHTTPClient:
         for name, value in self._user_headers.items():
             if name in skip:
                 continue
-            if trusted:
+            # --http-auth (Basic) is transport auth, not a WordPress session: anonymous probes keep it
+            # on the target origin so webshell checks still work on basic-auth staging sites.
+            if trusted or (anonymous and same_origin and name.lower() == "authorization"):
                 request.headers[name] = value
             elif request.headers.get(name) == value:
                 default = self._client.headers.get(name)
