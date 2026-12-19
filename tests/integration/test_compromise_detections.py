@@ -31,24 +31,40 @@ def _plugin_page(slug: str, ver: str) -> str:
     return _page(f'<link href="/wp-content/plugins/{slug}/a.css?ver={ver}" />')
 
 
-async def test_backdoored_plugin_version_flagged_passively():
+_SS3 = "nextend-smart-slider3-pro"
+
+
+def _readme(ver: str) -> httpx.Response:
+    return httpx.Response(200, text=f"=== Smart Slider 3 Pro ===\nStable tag: {ver}\n")
+
+
+async def test_backdoored_plugin_version_flagged_via_oracle():
     with respx.mock(assert_all_called=False) as m:
-        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_plugin_page("nextend-smart-slider3-pro", "3.5.1.35")))
+        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_plugin_page(_SS3, "3.5.1.35")))
+        m.get(f"{BASE}/wp-content/plugins/{_SS3}/readme.txt").mock(return_value=_readme("3.5.1.35"))
         m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
-        result = await _scan(["fingerprint", "plugins", "supply_chain"], passive_only=True)
+        result = await _scan(["fingerprint", "plugins", "supply_chain"])
     (f,) = _ids(result, "PC-SUP-001")
     assert f.severity.value == "CRITICAL"
-    assert (f.component, f.component_type, f.installed_version) == ("nextend-smart-slider3-pro", "plugin", "3.5.1.35")
-    assert f.evidence["method"] == "passive" and f.evidence["source"].startswith("https://")
+    assert (f.component, f.component_type, f.installed_version) == (_SS3, "plugin", "3.5.1.35")
+    assert f.evidence["source"].startswith("https://")
+
+
+async def test_ver_query_alone_never_flags_a_premium_entry():
+    with respx.mock(assert_all_called=False) as m:
+        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_plugin_page(_SS3, "3.5.1.35")))
+        m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        result = await _scan(["fingerprint", "plugins", "supply_chain"])
+    assert not _ids(result, "PC-SUP-001")
 
 
 async def test_clean_garbage_and_unknown_versions_not_flagged():
-    for slug, ver in (("nextend-smart-slider3-pro", "3.5.1.36"), ("nextend-smart-slider3-pro", "x" * 80),
-                      ("gravityforms", "2.9.13"), ("akismet", "3.5.1.35")):
+    for slug, ver in ((_SS3, "3.5.1.36"), (_SS3, "x" * 80), ("gravityforms", "2.9.13"), ("akismet", "3.5.1.35")):
         with respx.mock(assert_all_called=False) as m:
             m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_plugin_page(slug, ver)))
+            m.get(f"{BASE}/wp-content/plugins/{slug}/readme.txt").mock(return_value=_readme(ver))
             m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
-            result = await _scan(["fingerprint", "plugins", "supply_chain"], passive_only=True)
+            result = await _scan(["fingerprint", "plugins", "supply_chain"])
         assert not _ids(result, "PC-SUP-001"), (slug, ver)
         assert not result.errors
 
@@ -98,6 +114,49 @@ async def test_html_served_for_non_php_artifact_is_ignored():
                                                                     headers={"content-type": "text/html"}))
         m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
         result = await _scan(["fingerprint", "webshells"])
+    assert not _ids(result, "PC-MAL-001")
+
+
+async def test_dir_soft_404_hides_artifacts_in_that_dir_only():
+    # Per-directory soft 404 (e.g. a rewrite rule on /wp-includes/): the global check passes
+    # because the root and /wp-content answer 404, yet /wp-includes/* artifacts prove nothing.
+    inc, ok = "/wp-includes/class-wp-locale-helper.php", "/wp-content/mu-plugins/session-manager.php"
+    with respx.mock(assert_all_called=False) as m:
+        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_page()))
+        m.get(url__regex=BASE + r"/wp-includes/plecost-[0-9a-f]+\.php").mock(return_value=httpx.Response(200, content=b""))
+        m.get(BASE + inc).mock(return_value=httpx.Response(200, content=b""))
+        m.get(BASE + ok).mock(return_value=httpx.Response(200, content=b""))
+        m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        result = await _scan(["fingerprint", "webshells"], deep=True)
+    assert [f.evidence["url"] for f in _ids(result, "PC-MAL-001")] == [BASE + ok]
+
+
+async def test_artifact_behind_redirect_is_not_a_finding():
+    hit = "/wp-content/mu-plugins/session-manager.php"
+    with respx.mock(assert_all_called=False) as m:
+        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_page()))
+        m.get(BASE + hit).mock(return_value=httpx.Response(301, headers={"location": BASE + "/landing"}))
+        m.get(f"{BASE}/landing").mock(return_value=httpx.Response(200, text="<html>home</html>"))
+        m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        result = await _scan(["fingerprint", "webshells"], deep=True)
+    assert not _ids(result, "PC-MAL-001")
+
+
+async def test_clean_target_has_zero_artifact_findings():
+    with respx.mock(assert_all_called=False) as m:
+        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_page()))
+        m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        result = await _scan(["fingerprint", "webshells"], deep=True)
+    assert not _ids(result, "PC-MAL-001")
+
+
+async def test_cache_key_served_as_html_is_ignored():
+    with respx.mock(assert_all_called=False) as m:
+        m.get(f"{BASE}/").mock(return_value=httpx.Response(200, text=_page()))
+        m.get(f"{BASE}/wp-includes/.cache_key").mock(
+            return_value=httpx.Response(200, text="<html>x</html>", headers={"content-type": "text/html; charset=UTF-8"}))
+        m.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        result = await _scan(["fingerprint", "webshells"], deep=True)
     assert not _ids(result, "PC-MAL-001")
 
 
