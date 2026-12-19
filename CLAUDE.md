@@ -241,7 +241,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 
 ## mypy Gotchas
 - `dict` sin tipo dispara `[type-arg]` en CI — usar siempre `dict[str, str]` o `dict[str, Any]`
-- `result.rowcount` tras `session.execute(UPDATE)`: mypy no lo reconoce en `Result[Any]` — no suprimir con `# type: ignore` (regla del proyecto: cero); leer el rowcount con una sentencia tipada que lo devuelva
+- `result.rowcount` tras `session.execute(UPDATE)`: mypy no lo reconoce en `Result[Any]` — no suprimir con `# type: ignore` (regla del proyecto: cero)
 - mypy no está instalado globalmente — ejecutar con `source .venv/bin/activate && python3 -m mypy plecost/ --ignore-missing-imports`
 - Las anotaciones "Event loop is closed" en CI son warnings pre-existentes de aiosqlite — no son fallos; CI pasa igualmente
 
