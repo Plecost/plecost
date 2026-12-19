@@ -1,6 +1,9 @@
 """Library entry points to update and inspect the CVE database (SQLite or PostgreSQL)."""
 from __future__ import annotations
 
+import csv
+import gzip
+import io
 import json
 import logging
 import os
@@ -30,6 +33,7 @@ from plecost.database.local_patches import apply_local_corrections
 from plecost.database.models import (
     Base,
     DbMetadata,
+    EpssScore,
     NormalizedVuln,
     PluginsWordlist,
     ThemesWordlist,
@@ -161,9 +165,11 @@ _LATEST_VERSION_COLUMNS = [
     ("themes_wordlist", "latest_version", "VARCHAR(50) DEFAULT ''"),
 ]
 _KEV_COLUMN = ("normalized_vulns", "kev", "BOOLEAN DEFAULT FALSE")
+_EXPLOIT_REFS_COLUMN = ("normalized_vulns", "exploit_refs_json", "TEXT DEFAULT '[]'")
+_EXPLOIT_REFS_KEY = "normalized_vulns.exploit_refs_json"
 
 
-async def _apply_pg_migrations(conn: AsyncConnection) -> None:
+async def _apply_pg_migrations(conn: AsyncConnection) -> list[str]:
     """Add columns missing on existing PostgreSQL tables (create_all never alters).
 
     Checks information_schema first so the ACCESS EXCLUSIVE lock of ALTER TABLE is only
@@ -171,7 +177,7 @@ async def _apply_pg_migrations(conn: AsyncConnection) -> None:
     """
     from sqlalchemy import text
 
-    wanted = [*_LATEST_VERSION_COLUMNS, _KEV_COLUMN]
+    wanted = [*_LATEST_VERSION_COLUMNS, _KEV_COLUMN, _EXPLOIT_REFS_COLUMN]
     rows = await conn.execute(text(
         "SELECT table_name, column_name FROM information_schema.columns "
         "WHERE table_schema = current_schema() AND table_name IN ('plugins_wordlist','themes_wordlist','normalized_vulns')"
@@ -179,14 +185,15 @@ async def _apply_pg_migrations(conn: AsyncConnection) -> None:
     have = {(r[0], r[1]) for r in rows.fetchall()}
     missing = [(t, c, d) for t, c, d in wanted if (t, c) not in have]
     if not missing:
-        return
+        return []
     await conn.execute(text("SET LOCAL lock_timeout = '5s'"))
     for table, column, definition in missing:
         await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}"))
+    return [f"{t}.{c}" for t, c, _ in missing]
 
 
-async def _apply_sqlite_migrations(conn: AsyncConnection) -> None:
-    """Add columns introduced after the initial schema release (SQLite ALTER TABLE)."""
+async def _apply_sqlite_migrations(conn: AsyncConnection) -> list[str]:
+    """Add columns introduced after the initial schema release (SQLite ALTER TABLE); returns "table.column" added."""
     from sqlalchemy import text
 
     migrations: list[tuple[str, str, str]] = [
@@ -194,12 +201,16 @@ async def _apply_sqlite_migrations(conn: AsyncConnection) -> None:
         ("themes_wordlist", "active_installs", "INTEGER DEFAULT 0"),
         *_LATEST_VERSION_COLUMNS,
         _KEV_COLUMN,
+        _EXPLOIT_REFS_COLUMN,
     ]
+    added: list[str] = []
     for table, column, definition in migrations:
         result = await conn.execute(text(f"PRAGMA table_info({table})"))
         existing_columns = {row[1] for row in result.fetchall()}
         if existing_columns and column not in existing_columns:  # empty = table absent
             await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+            added.append(f"{table}.{column}")
+    return added
 
 
 async def _get_metadata(sf: async_sessionmaker[AsyncSession], key: str) -> str | None:
@@ -382,6 +393,78 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
         logger.warning(f"CISA KEV sync failed: {exc}")
 
 
+EPSS_URL = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+_EPSS_MAX_BYTES = 10 * 1024 * 1024
+_EPSS_MAX_LINES = 1_000_000
+_EPSS_MAX_LINE_BYTES = 512
+
+
+async def _download_capped(url: str, max_bytes: int) -> bytes:
+    """GET url (following redirects) and abort as soon as the body exceeds max_bytes."""
+    buf = bytearray()
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        async with client.stream("GET", url) as resp:
+            resp.raise_for_status()
+            async for chunk in resp.aiter_raw():
+                buf += chunk
+                if len(buf) > max_bytes:
+                    raise ValueError(f"EPSS download exceeds {max_bytes} bytes")
+    return bytes(buf)
+
+
+def _parse_epss(raw: bytes, wanted: set[str]) -> tuple[dict[str, float], str, str]:
+    """Stream-parse the gzipped EPSS CSV: (scores for wanted ids, score_date, model_version).
+
+    Lines are read one at a time with a size cap each and a cap on the line count, so a
+    decompression bomb cannot exhaust memory (never gzip.decompress).
+    """
+    scores: dict[str, float] = {}
+    score_date = model_version = ""
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as fh:
+        for _ in range(_EPSS_MAX_LINES):
+            line = fh.readline(_EPSS_MAX_LINE_BYTES)
+            if not line:
+                break
+            text_line = line.decode("utf-8", "replace").strip()
+            if text_line.startswith("#"):
+                for part in text_line.lstrip("#").split(","):
+                    key, _, val = part.partition(":")
+                    if key == "model_version":
+                        model_version = val
+                    elif key == "score_date":
+                        score_date = val
+                continue
+            row = next(csv.reader([text_line]), [])
+            if len(row) < 2 or row[0] not in wanted:
+                continue
+            try:
+                scores[row[0]] = float(row[1])
+            except ValueError:
+                continue
+    return scores, score_date, model_version
+
+
+async def _sync_epss(sf: async_sessionmaker[AsyncSession]) -> None:
+    """Replace epss_scores with the EPSS scores of the CVEs in normalized_vulns; never raises."""
+    try:
+        raw = await _download_capped(EPSS_URL, _EPSS_MAX_BYTES)
+        async with sf() as session:
+            wanted = set((await session.execute(select(NormalizedVuln.cve_id).distinct())).scalars().all())
+        scores, score_date, model_version = _parse_epss(raw, wanted)
+        if not scores:
+            logger.info("EPSS: no matching scores, keeping the current table.")
+            return
+        async with sf() as session:  # one transaction: readers see the old or the new table, never half
+            await session.execute(delete(EpssScore))
+            items = list(scores.items())
+            for i in range(0, len(items), 1000):
+                session.add_all(EpssScore(cve_id=c, epss=s) for c, s in items[i:i + 1000])
+            await session.commit()
+        await _set_metadata(sf, "epss_score_date", score_date)
+        await _set_metadata(sf, "epss_model_version", model_version)
+        logger.info("EPSS: %d score(s) stored (score date %s)", len(scores), score_date)
+    except Exception as exc:
+        logger.warning("EPSS sync failed: %s", exc)
 
 
 class _Lease:
@@ -447,9 +530,11 @@ async def update_db(
             try:
                 async with engine.begin() as conn:  # DDL only under the lease
                     if kind == "sqlite":
-                        await _apply_sqlite_migrations(conn)
+                        added = await _apply_sqlite_migrations(conn)
                     else:
-                        await _apply_pg_migrations(conn)
+                        added = await _apply_pg_migrations(conn)
+                # rows loaded before the column existed lack exploit_refs: reload everything once
+                force_full = force_full or _EXPLOIT_REFS_KEY in added
             except Exception as exc:
                 raise DatabaseUpdateError(f"Cannot migrate the database schema: {exc}") from exc
             await _run_update(sf, token, force_full, result, lease, allow_unsigned)
@@ -582,6 +667,8 @@ async def _run_update(
     await _sync_active_installs(sf)
     logger.info("Syncing CISA Known Exploited Vulnerabilities...")
     await _sync_cisa_kev(sf)
+    logger.info("Syncing EPSS scores...")
+    await _sync_epss(sf)
 
     result.updated = True
     result.last_patch_date = await get_last_patch_date(sf)

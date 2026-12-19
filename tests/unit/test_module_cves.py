@@ -53,6 +53,7 @@ async def test_finds_plugin_cve(ctx_with_plugins):
         return []
 
     store = MagicMock(spec=CVEStore)
+    store.get_epss = AsyncMock(return_value={})
     store.get_rejected_ids = AsyncMock(return_value=set())
     store.find = AsyncMock(side_effect=_find_side_effect)
     store.find_all_by_slug = AsyncMock(return_value=[plugin_vuln])

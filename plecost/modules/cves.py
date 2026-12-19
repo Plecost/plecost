@@ -28,24 +28,28 @@ class CVEsModule(ScanModule):
             return
         # AC-10: fetch rejected_ids once and reuse across all find() / find_all_by_slug() calls
         rejected_ids = await self._store.get_rejected_ids()
+        matches: list[tuple[VulnerabilityRecord, str]] = []  # findings are built after one EPSS lookup
         # Check core
         if ctx.wordpress_version:
             for vuln in await self._store.find("core", "wordpress", ctx.wordpress_version, rejected_ids):
-                ctx.add_finding(self._make_finding(vuln, ctx.wordpress_version))
+                matches.append((vuln, ctx.wordpress_version))
         # Check plugins
         for plugin in ctx.plugins:
             all_vulns = await self._store.find_all_by_slug("plugin", plugin.slug, rejected_ids)
             plugin.vulns = [self._to_plugin_vuln(v) for v in all_vulns]
             if plugin.version:
                 for vuln in await self._store.find("plugin", plugin.slug, plugin.version, rejected_ids):
-                    ctx.add_finding(self._make_finding(vuln, plugin.version))
+                    matches.append((vuln, plugin.version))
         # AC-9: Check themes (both vuln list and findings)
         for theme in ctx.themes:
             all_vulns = await self._store.find_all_by_slug("theme", theme.slug, rejected_ids)
             theme.vulns = [self._to_plugin_vuln(v) for v in all_vulns]
             if theme.version:
                 for vuln in await self._store.find("theme", theme.slug, theme.version, rejected_ids):
-                    ctx.add_finding(self._make_finding(vuln, theme.version))
+                    matches.append((vuln, theme.version))
+        epss = await self._store.get_epss(sorted({v.cve_id for v, _ in matches if v.cve_id.startswith("CVE-")}))
+        for vuln, installed in matches:
+            ctx.add_finding(self._make_finding(vuln, installed, epss.get(vuln.cve_id)))
 
     def _to_plugin_vuln(self, vuln: VulnerabilityRecord) -> PluginVuln:
         version_range = (
@@ -64,7 +68,9 @@ class CVEsModule(ScanModule):
             references=vuln.references,
         )
 
-    def _make_finding(self, vuln: VulnerabilityRecord, installed_version: str | None = None) -> Finding:
+    def _make_finding(
+        self, vuln: VulnerabilityRecord, installed_version: str | None = None, epss: float | None = None,
+    ) -> Finding:
         sev = _SEVERITY_MAP.get(vuln.severity, Severity.MEDIUM)
         exploit_note = " **Public exploit available.**" if vuln.has_exploit else ""
         version_range = (
@@ -86,7 +92,7 @@ class CVEsModule(ScanModule):
             references=vuln.references,
             cvss_score=vuln.cvss_score,
             module=self.name,
-            cve_id=vuln.cve_id,
+            cve_id=vuln.cve_id if vuln.cve_id.startswith("CVE-") else None,  # WPV-... ids are not CVEs
             has_exploit=vuln.has_exploit,
             kev=vuln.kev,
             fixed_version=vuln.version_end_excl,
@@ -95,4 +101,6 @@ class CVEsModule(ScanModule):
             component_type=vuln.software_type,
             installed_version=installed_version,
             cvss=vuln.cvss_score,
+            epss=epss,
+            exploit_refs=vuln.exploit_refs[:5],
         )

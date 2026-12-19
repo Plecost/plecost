@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from packaging.version import InvalidVersion, Version
 from sqlalchemy import desc, inspect, select
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import defer
 from sqlalchemy import Connection, Select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from plecost.database.models import (
     DbMetadata,
+    EpssScore,
     MagecartDomain,
     NormalizedVuln,
     PluginsWordlist,
@@ -41,6 +43,7 @@ class VulnerabilityRecord:
     published_at: str
     match_confidence: float
     kev: bool = False
+    exploit_refs: list[str] = field(default_factory=list)
 
 
 class CVEStore:
@@ -55,7 +58,7 @@ class CVEStore:
         if self._engine is None:
             return set()
         expected = {
-            "normalized_vulns": ["kev"],
+            "normalized_vulns": ["kev", "exploit_refs_json"],
             "plugins_wordlist": ["latest_version"],
             "themes_wordlist": ["latest_version", "active_installs"],
         }
@@ -67,6 +70,8 @@ class CVEStore:
                 if insp.has_table(table):
                     have = {c["name"] for c in insp.get_columns(table)}
                     out |= {f"{table}.{c}" for c in cols if c not in have}
+            if not insp.has_table("epss_scores"):
+                out.add("epss_scores.epss")
             return out
 
         async with self._engine.connect() as conn:
@@ -77,6 +82,8 @@ class CVEStore:
         stmt = select(NormalizedVuln)
         if "normalized_vulns.kev" in self.missing_columns:
             stmt = stmt.options(defer(NormalizedVuln.kev))
+        if "normalized_vulns.exploit_refs_json" in self.missing_columns:
+            stmt = stmt.options(defer(NormalizedVuln.exploit_refs_json))
         return stmt
 
     @classmethod
@@ -110,6 +117,21 @@ class CVEStore:
         async with self._sf() as session:
             row = await session.get(DbMetadata, "wp_latest_version")
             return str(row.value) if row else None
+
+    async def get_epss(self, cve_ids: list[str]) -> dict[str, float]:
+        """cve_id -> EPSS probability for the ids that have a score; {} when the table is missing."""
+        if "epss_scores.epss" in self.missing_columns or not cve_ids:
+            return {}
+        out: dict[str, float] = {}
+        try:
+            async with self._sf() as session:
+                for i in range(0, len(cve_ids), 500):  # bound IN-list size (SQLite/PG parameter limits)
+                    result = await session.execute(
+                        select(EpssScore.cve_id, EpssScore.epss).where(EpssScore.cve_id.in_(cve_ids[i:i + 500])))
+                    out.update({c: float(s) for c, s in result.all()})
+        except (OperationalError, ProgrammingError):  # table absent on a DB never updated by 4.10
+            return {}
+        return out
 
     async def get_rejected_ids(self) -> set[str]:
         """Return all cve_ids present in rejected_cves."""
@@ -196,6 +218,8 @@ class CVEStore:
             kev=False if "normalized_vulns.kev" in self.missing_columns else bool(row.kev),
             published_at=row.published_at,
             match_confidence=row.match_confidence,
+            exploit_refs=[] if "normalized_vulns.exploit_refs_json" in self.missing_columns
+            else json.loads(row.exploit_refs_json or "[]"),
         )
 
     async def find_all_by_slug(

@@ -129,6 +129,8 @@ def _build_values(record: PatchRecord) -> dict[str, Any]:
     references = record.get("references")
     if references is None:
         references = []
+    raw_refs = record.get("exploit_refs") or []
+    exploit_refs = [r for r in raw_refs if isinstance(r, str) and r.startswith(("http://", "https://"))][:5]
     return {
         "cve_id": record["cve_id"],
         "software_type": record["software_type"],
@@ -148,6 +150,7 @@ def _build_values(record: PatchRecord) -> dict[str, Any]:
         "references_json": json.dumps(references),
         "has_exploit": has_exploit,
         "kev": bool(record.get("kev")),
+        "exploit_refs_json": json.dumps(exploit_refs),
         "published_at": record.get("published_at", ""),
     }
 

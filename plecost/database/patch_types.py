@@ -25,6 +25,7 @@ class PatchRecord(TypedDict, total=False):
     references: list[str] | None
     has_exploit: bool | None
     kev: bool | None
+    exploit_refs: list[str] | None
     published_at: str
 
 

@@ -196,6 +196,16 @@ class TerminalReporter:
         if finding.cvss_score is not None:
             detail.add_row(t("reporter.field.cvss_score"), str(finding.cvss_score))
 
+        signals = []
+        if finding.kev:
+            signals.append("[bold red]KEV[/bold red]")
+        if finding.epss is not None:
+            signals.append(f"EPSS {finding.epss * 100:.1f}%")
+        if signals:
+            detail.add_row("Exploitation", "  ".join(signals))
+        for i, link in enumerate(finding.exploit_refs):
+            detail.add_row("Exploit links" if i == 0 else "", markup_escape(link))
+
         title = f"[{color}]{finding.id}[/{color}]  [{color}]{finding.severity.value}[/{color}]  {markup_escape(finding.title)}"
         self._console.print(Panel(detail, title=title, title_align="left"))
 

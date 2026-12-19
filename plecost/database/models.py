@@ -31,12 +31,21 @@ class NormalizedVuln(Base):
     references_json: Mapped[str] = mapped_column(Text, default="[]")
     has_exploit: Mapped[bool] = mapped_column(Boolean, default=False)
     kev: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    exploit_refs_json: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     published_at: Mapped[str] = mapped_column(String(30), default="")
 
     __table_args__ = (
         UniqueConstraint("cve_id", "slug", name="uq_cve_slug"),
         Index("idx_slug_type", "slug", "software_type"),
     )
+
+
+class EpssScore(Base):
+    """EPSS exploitation probability per CVE (only ids present in normalized_vulns); replaced on each update."""
+    __tablename__ = "epss_scores"
+
+    cve_id: Mapped[str] = mapped_column(String(30), primary_key=True)
+    epss: Mapped[float] = mapped_column(Float)
 
 
 class PluginsWordlist(Base):
