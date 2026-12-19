@@ -15,6 +15,11 @@ from plecost.modules.base import ScanModule
 SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 # Dublin Core namespace for RSS feeds
 DC_NS = "http://purl.org/dc/elements/1.1/"
+# Users endpoint: pretty permalinks first, then the ?rest_route= form that works with plain permalinks.
+_USERS_REST_URLS = (
+    "/wp-json/wp/v2/users?per_page=100&page={page}",
+    "/?rest_route=/wp/v2/users&per_page=100&page={page}",
+)
 
 
 class UsersModule(ScanModule):
@@ -40,14 +45,19 @@ class UsersModule(ScanModule):
     # ------------------------------------------------------------------ #
     async def _rest_api_paginated(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         try:
-            r = await http.get(f"{ctx.url}/wp-json/wp/v2/users?per_page=100&page=1")
-            if r.status_code != 200:
-                return
-            try:
-                users_data = json.loads(r.text)
-            except json.JSONDecodeError:
-                return
-            if not isinstance(users_data, list) or not users_data:
+            # Plain permalinks do not route /wp-json/: fall back to ?rest_route= (same handler).
+            for template in _USERS_REST_URLS:
+                page_url = ctx.url + template
+                r = await http.get(page_url.format(page=1))
+                if r.status_code != 200:
+                    continue
+                try:
+                    users_data = json.loads(r.text)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(users_data, list) and users_data:
+                    break
+            else:
                 return
 
             all_users: list[dict[str, Any]] = list(users_data)
@@ -57,7 +67,7 @@ class UsersModule(ScanModule):
             total_pages = min(int(r.headers.get("X-WP-TotalPages", 1)), 100)
             for page in range(2, total_pages + 1):
                 try:
-                    rp = await http.get(f"{ctx.url}/wp-json/wp/v2/users?per_page=100&page={page}")
+                    rp = await http.get(page_url.format(page=page))
                     if rp.status_code != 200:
                         break
                     page_data = json.loads(rp.text)
@@ -88,7 +98,7 @@ class UsersModule(ScanModule):
                 title="User enumeration via REST API",
                 severity=Severity.MEDIUM,
                 description=f"REST API exposes {len(all_users)} user(s): {', '.join(u.get('slug', '?') for u in all_users)}",
-                evidence={"url": f"{ctx.url}/wp-json/wp/v2/users", "users": users_formatted},
+                evidence={"url": page_url.format(page=1), "users": users_formatted},
                 remediation="Restrict REST API user endpoint. Add to functions.php: add_filter('rest_endpoints', function($e){ unset($e['/wp/v2/users']); return $e; });",
                 references=["https://www.wordfence.com/learn/wordpress-rest-api/"],
                 cvss_score=5.3, module=self.name
@@ -291,13 +301,18 @@ class UsersModule(ScanModule):
     # ------------------------------------------------------------------ #
     async def _oembed_user(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         try:
-            url = f"{ctx.url}/wp-json/oembed/1.0/embed?url={ctx.url}"
-            r = await http.get(url)
-            if r.status_code != 200:
-                return
-            try:
-                data = json.loads(r.text)
-            except json.JSONDecodeError:
+            data: Any = None
+            for url in (f"{ctx.url}/wp-json/oembed/1.0/embed?url={ctx.url}",
+                        f"{ctx.url}/?rest_route=/oembed/1.0/embed&url={ctx.url}"):
+                r = await http.get(url)
+                if r.status_code != 200:
+                    continue
+                try:
+                    data = json.loads(r.text)
+                    break
+                except json.JSONDecodeError:
+                    continue
+            if not isinstance(data, dict):
                 return
 
             author_url = data.get("author_url", "")

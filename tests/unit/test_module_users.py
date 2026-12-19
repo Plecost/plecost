@@ -253,3 +253,34 @@ async def test_user_deduplication_across_methods(ctx):
             await UsersModule().run(ctx, http)
     henrys = [u for u in ctx.users if u.username.lower() == "henry"]
     assert len(henrys) == 1
+
+
+async def test_rest_api_falls_back_to_rest_route_when_wp_json_is_not_routed(ctx):
+    with respx.mock:
+        respx.get(f"{BASE}/wp-json/wp/v2/users?per_page=100&page=1").mock(return_value=httpx.Response(404))
+        respx.get(f"{BASE}/?rest_route=/wp/v2/users&per_page=100&page=1").mock(
+            return_value=httpx.Response(200, json=[{"id": 1, "slug": "admin", "name": "admin"}]))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await UsersModule()._rest_api_paginated(ctx, http)
+    assert [(u.username, u.source) for u in ctx.users] == [("admin", "rest_api")]
+
+
+async def test_rest_api_fallback_when_wp_json_returns_junk(ctx):
+    with respx.mock:
+        respx.get(f"{BASE}/wp-json/wp/v2/users?per_page=100&page=1").mock(
+            return_value=httpx.Response(200, text="junk{not json"))
+        respx.get(f"{BASE}/?rest_route=/wp/v2/users&per_page=100&page=1").mock(
+            return_value=httpx.Response(200, json=[{"id": 2, "slug": "ed", "name": "Ed"}]))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await UsersModule()._rest_api_paginated(ctx, http)
+    assert [u.username for u in ctx.users] == ["ed"]
+
+
+async def test_oembed_falls_back_to_rest_route(ctx):
+    with respx.mock:
+        respx.get(f"{BASE}/wp-json/oembed/1.0/embed?url={BASE}").mock(return_value=httpx.Response(404))
+        respx.get(f"{BASE}/?rest_route=/oembed/1.0/embed&url={BASE}").mock(
+            return_value=httpx.Response(200, json={"author_url": f"{BASE}/author/dave/", "author_name": "Dave"}))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await UsersModule()._oembed_user(ctx, http)
+    assert [u.username for u in ctx.users] == ["dave"]

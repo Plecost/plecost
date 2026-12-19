@@ -34,8 +34,14 @@ _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+N
 
 _CHANGELOG_BLOCK_RE = re.compile(r'==\s*Changelog\s*==(.{0,20000})', re.IGNORECASE | re.DOTALL)
 _CHANGELOG_ENTRY_RE = re.compile(r'^=\s*v?(\d+(?:\.\d+){1,3})[^\n=]*=\s*$', re.MULTILINE)
-# A changelog.txt / CHANGELOG.md line that starts with a version (optionally a markdown/readme heading).
-_CHANGELOG_FILE_RE = re.compile(r'^[ \t]*(?:#{1,6}[ \t]*|=[ \t]*)?\[?v?(\d+\.\d+(?:\.\d+){0,3})\]?', re.MULTILINE)
+# A changelog.txt / CHANGELOG.md heading line: "= x.y.z =", "== x.y.z ==", "## x.y.z", "### [x.y.z] - date",
+# "vX.Y.Z" or "x.y.z (date)". A bare line such as "2.5 million installs" is prose, not a heading.
+_CVER = r'\d+\.\d+(?:\.\d+){0,3}'
+_CHANGELOG_FILE_RE = re.compile(
+    rf'^[ \t]*(?:(?:#{{1,6}}|={{1,2}})[ \t]*\[?v?(?P<h>{_CVER})\]?(?:[ \t]*(?:[=\]\-–:(][^\n]*)?)?'
+    rf'|v(?P<v>{_CVER})[ \t]*|(?P<d>{_CVER})[ \t]*\([^)\n]*\)[ \t]*)$',
+    re.MULTILINE,
+)
 _NS_RE = re.compile(r'"([a-z0-9][a-z0-9._-]*/v?\d[^"/]*)"')
 _MAX_REST_BYTES = 2_000_000
 _MAX_CHANGELOG_FILES = 50  # plugins without a version that get changelog.txt / CHANGELOG.md probes
@@ -70,7 +76,7 @@ def _changelog_file_version(text: str) -> str | None:
     head = text[:20000]
     if "<" in head[:200] or "<html" in head.lower():
         return None  # an HTML error/soft-404 page, not a changelog
-    return m.group(1) if (m := _CHANGELOG_FILE_RE.search(head)) else None
+    return (m.group('h') or m.group('v') or m.group('d')) if (m := _CHANGELOG_FILE_RE.search(head)) else None
 
 
 async def _wporg_status(client: httpx.AsyncClient, slug: str) -> tuple[str, dict[str, object]]:

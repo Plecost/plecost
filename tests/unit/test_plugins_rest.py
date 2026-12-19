@@ -134,3 +134,19 @@ def test_missing_data_file_gives_empty_map(monkeypatch):
     monkeypatch.undo()
     plugins_mod._rest_namespaces.cache_clear()
     assert isinstance(plugins_mod._rest_namespaces(), dict)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("= 1.2.3 =", "1.2.3"), ("== 2.0 ==", "2.0"), ("## 3.4.5", "3.4.5"), ("### 3.4.5", "3.4.5"),
+    ("### [1.0.1] - 2020-01-01", "1.0.1"), ("v4.5.6", "4.5.6"), ("1.2.3 (2020-01-01)", "1.2.3"),
+    ("Intro\n\n## 1.9.0 - fix\n## 1.8.0", "1.9.0"),
+    # prose and non-heading lines are not versions
+    ("5.4 million downloads", None), ("1.5 times faster", None), ("2023 was great", None),
+    ("1.2.3", None), ("= 5.4 million =", None), ("## 2.5 million users", None),
+    ("See 1.2.3 (2020) for details", None), ("10 Things", None),
+])
+def test_changelog_file_heading_formats(text, expected):
+    assert _changelog_file_version(text) == expected
