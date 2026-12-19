@@ -1,5 +1,9 @@
 # Plecost — Context for Claude
 
+## Conocimiento: vault
+- Decisiones, trampas, incidencias y estado viven en `vault/` (Progressive Disclosure): `vault/INDICE.md` → `vault/<carpeta>/<carpeta>.md` → nota. Bajar nivel a nivel, nunca grep por el vault.
+- Lo nuevo se guarda con `/save`; `python3 ~/.claude/skills/save/scripts/vault_check.py vault/` debe dar 0 problemas.
+
 ## Gestión del contexto
 - Si ya has leído un fichero y está en el contexto de la conversación, no vuelvas a leerlo — ya lo tienes disponible.
 
