@@ -673,7 +673,7 @@ def test_ac9_cli_emits_deep_mode_warning():
 
 
 async def test_nonce_probe_and_catch_all_are_anonymous_and_do_not_follow_redirects():
-    """Review 2: catch-all probes carry no user headers; the POST probe never follows a redirect."""
+    """Review 2: catch-all probes carry no session credentials but keep user headers; the POST probe never follows a redirect."""
     from plecost.modules.webshells.detectors.mu_plugins import _confirm_china_chopper
     from plecost.modules.webshells.base import BaseDetector
 
@@ -691,5 +691,5 @@ async def test_nonce_probe_and_catch_all_are_anonymous_and_do_not_follow_redirec
         async with PlecostHTTPClient(opts) as http:
             assert await _D()._detect_catch_all(http, "https://example.com/a", "https://example.com/b") == 10
             await _confirm_china_chopper(http, "https://example.com/m.php")
-    assert "x-token" not in a.calls[0].request.headers and "x-token" not in b.calls[0].request.headers
+    assert a.calls[0].request.headers["x-token"] == "t0k" and b.calls[0].request.headers["x-token"] == "t0k"
     assert post.called and not other.called

@@ -167,3 +167,21 @@ async def test_passive_html_plugin_kept_when_readme_unreadable(ctx):
     plugin = next((p for p in ctx.plugins if p.slug == "hidden-plugin"), None)
     assert plugin is not None, "HTML-detected plugin must be kept even when readme.txt is unreadable"
     assert plugin.version is None, "version should be None when readme.txt cannot be validated"
+
+
+@pytest.mark.asyncio
+async def test_uppercase_readme_fallback_counts_extra_requests_only_for_misses(ctx):
+    async with respx.mock:
+        respx.get("https://example.com/").mock(return_value=httpx.Response(200, text=""))
+        respx.get("https://example.com/wp-content/plugins/yith/README.txt").mock(
+            return_value=httpx.Response(200, text="=== Y ===\nStable tag: 2.2.9\n"))
+        hit = respx.get("https://example.com/wp-content/plugins/akismet/readme.txt").mock(
+            return_value=httpx.Response(200, text="Stable tag: 5.3.1\n"))
+        alt = respx.get("https://example.com/wp-content/plugins/akismet/README.txt").mock(
+            return_value=httpx.Response(200, text="Stable tag: 9\n"))
+        respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await PluginsModule(wordlist=["yith", "akismet"]).run(ctx, http)
+    got = {p.slug: p.version for p in ctx.plugins}
+    assert got == {"yith": "2.2.9", "akismet": "5.3.1"}
+    assert hit.call_count == 1 and alt.call_count == 0

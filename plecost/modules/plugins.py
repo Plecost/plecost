@@ -29,6 +29,7 @@ _MAX_HTML_SLUGS = 200  # the target controls its HTML
 _MAX_WPORG_CHECKS = 100  # and must not make us hammer api.wordpress.org
 _MAX_WPORG_ERRORS = 10
 # Patterns that only appear in a real WordPress plugin readme.txt
+_README_ALT_NAMES = ("README.txt", "Readme.txt")
 _README_VALID_RE = re.compile(r'(===\s+\S|Stable\s+tag:|Contributors:|Plugin\s+Name:)', re.IGNORECASE)
 
 
@@ -178,15 +179,22 @@ class PluginsModule(ScanModule):
 
         total = len(self._wordlist)
 
+        def is_hit(r: httpx.Response) -> bool:
+            if baseline_is_soft_200:
+                # Server returns 200 for everything; only trust a real readme.txt
+                return r.status_code == 200 and bool(_README_VALID_RE.search(r.text[:2000]))
+            return r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
+
         async def check_plugin(slug: str) -> None:
             url = f"{ctx.url}/wp-content/plugins/{slug}/readme.txt"
             try:
                 r = await http.get(url)
-                if baseline_is_soft_200:
-                    # Server returns 200 for everything; only trust a real readme.txt
-                    exists = r.status_code == 200 and bool(_README_VALID_RE.search(r.text[:2000]))
-                else:
-                    exists = r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
+                exists = is_hit(r)
+                # Linux is case-sensitive and some plugins ship README.txt: extra requests only on misses.
+                for alt in () if exists else _README_ALT_NAMES:
+                    r = await http.get(f"{ctx.url}/wp-content/plugins/{slug}/{alt}")
+                    if exists := is_hit(r):
+                        break
                 if exists:
                     active.add(slug)
                     ver = None

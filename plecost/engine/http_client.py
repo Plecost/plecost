@@ -220,20 +220,25 @@ class PlecostHTTPClient:
         httpx copies headers and extensions to the next redirect hop and only drops
         Authorization itself, so every hop is shaped here. User headers, --http-auth and --cookie
         need the target's scheme and port too (no https -> http downgrade leak); a scope host
-        needs the target's scheme. anonymous=True sends none of them (Host/SNI still apply).
+        needs the target's scheme. anonymous=True drops only session credentials (jar cookie,
+        --cookie, any Authorization other than --http-auth) and keeps every other user header
+        (WAF-bypass tokens, CF-Access, X-* markers) so the site stays reachable.
         """
         host = _norm_host(request.url.host)
         is_target = host == self._target
         same_origin = is_target and request.url.scheme == self._scheme and request.url.port == self._port
         in_scope = not is_target and bool(self._scope) and self._in_scope(host) and request.url.scheme == self._scheme
-        trusted = not anonymous and (same_origin or in_scope)
+        trusted = same_origin or in_scope
         for name, value in self._user_headers.items():
             if name in skip:
                 continue
             # --http-auth (Basic) is transport auth, not a WordPress session: anonymous probes keep only that value
             # on the target origin so webshell checks still work on basic-auth staging sites.
-            if trusted or (anonymous and same_origin and name == "authorization"
-                           and value == self._opts.http_auth_header):
+            if anonymous and name == "authorization":
+                keep = same_origin and value == self._opts.http_auth_header
+            else:
+                keep = trusted
+            if keep:
                 request.headers[name] = value
             elif request.headers.get(name) == value:
                 default = self._client.headers.get(name)

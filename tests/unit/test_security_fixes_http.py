@@ -24,7 +24,7 @@ async def test_auth_is_not_sent_to_another_host_on_redirect():
         async with PlecostHTTPClient(opts) as client:
             await client.get("https://example.com/a", auth=("ck", "cs"))
     assert first.calls[0].request.headers["authorization"] == _basic("ck", "cs")
-    assert "authorization" not in evil.calls[0].request.headers
+    assert "authorization" not in evil.calls[0].request.headers and "x-token" not in evil.calls[0].request.headers
 
 
 async def test_auth_is_not_sent_on_https_to_http_downgrade_or_other_port():
@@ -116,9 +116,9 @@ def test_url_without_userinfo_is_untouched():
     assert opts.url == "https://example.com/x@y" and opts.headers == {}
 
 
-# --- finding 3: anonymous requests carry no jar cookie and no user headers ---
+# --- finding 3: anonymous requests drop session credentials but keep the other user headers ---
 
-async def test_anonymous_request_has_no_jar_cookie_and_no_user_headers_but_normal_has():
+async def test_anonymous_request_has_no_jar_cookie_but_keeps_user_headers():
     opts = ScanOptions(url="https://example.com", headers={"X-Token": "t0k"})
     async with respx.mock:
         respx.get("https://example.com/login").mock(
@@ -130,7 +130,7 @@ async def test_anonymous_request_has_no_jar_cookie_and_no_user_headers_but_norma
             await client.get("https://example.com/probe", anonymous=True)
     normal, anon = (c.request.headers for c in route.calls)
     assert "wordpress_logged_in_x" in normal["cookie"] and normal["x-token"] == "t0k"
-    assert "cookie" not in anon and "x-token" not in anon
+    assert "cookie" not in anon and anon["x-token"] == "t0k"
     assert anon["user-agent"] == "Plecost/4.0"
 
 
@@ -156,7 +156,7 @@ async def test_anonymous_request_keeps_no_cookie_across_a_redirect():
             await client.get("https://example.com/login")
             await client.get("https://example.com/p", anonymous=True)
     h = hop2.calls[0].request.headers
-    assert "cookie" not in h and "x-token" not in h
+    assert "cookie" not in h and h["x-token"] == "t0k"
 
 
 @pytest.mark.parametrize("vhost", ["blog.example.com"])
@@ -183,19 +183,20 @@ async def test_anonymous_request_keeps_http_auth_on_target_origin_only():
             await client.get("https://example.com/q", anonymous=True)
             await client.get("https://example.com/p", anonymous=True)
     anon = target.calls[0].request.headers
-    assert anon["authorization"] == _basic("u", "p") and "x-token" not in anon
-    assert "authorization" not in evil.calls[0].request.headers
+    assert anon["authorization"] == _basic("u", "p") and anon["x-token"] == "t0k"
+    assert "authorization" not in evil.calls[0].request.headers and "x-token" not in evil.calls[0].request.headers
 
 
 async def test_anonymous_request_drops_bearer_authorization_header():
-    """Only the --http-auth value survives anonymous probes; a -H Authorization: Bearer does not."""
-    opts = ScanOptions(url="https://example.com", headers={"Authorization": "Bearer jwt.tok.en"})
+    """Only the --http-auth value survives anonymous probes; a -H Authorization: Bearer does not (X-Token does)."""
+    opts = ScanOptions(url="https://example.com", headers={"Authorization": "Bearer jwt.tok.en", "X-Token": "t0k"})
     async with respx.mock:
         route = respx.get("https://example.com/q").mock(return_value=httpx.Response(200))
         async with PlecostHTTPClient(opts) as client:
             await client.get("https://example.com/q", anonymous=True)
             await client.get("https://example.com/q")
     assert "authorization" not in route.calls[0].request.headers
+    assert route.calls[0].request.headers["x-token"] == "t0k"
     assert route.calls[1].request.headers["authorization"] == "Bearer jwt.tok.en"
 
 

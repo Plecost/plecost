@@ -13,5 +13,6 @@ def test_2000_slug_deep_scan_rss_growth_bounded():
     ).stdout.strip().splitlines()[-1]
     r = json.loads(out)
     assert r["probed"] == 2000
-    # observed ~5.6 MB growth on 2000 slugs (bench_rss.py, 2026-12); bound is ~2.5x that
-    assert r["peak_mb"] - r["baseline_mb"] < 15
+    # observed ~5.6 MB growth on 2000 slugs with one request each; a miss now costs 3 requests
+    # (readme.txt, README.txt, Readme.txt) and ~15 MB is linear in requests (500/2000/4000 slugs: 7/15/26 MB)
+    assert r["peak_mb"] - r["baseline_mb"] < 30

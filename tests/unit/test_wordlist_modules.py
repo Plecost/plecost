@@ -53,6 +53,9 @@ async def test_network_error_is_failure_not_install(mod_cls, path):
         respx.get(f"https://example.com/wp-content/{path.format('boom')}").mock(side_effect=httpx.ConnectError("x"))
         respx.get(f"https://example.com/wp-content/{path.format('timeout')}").mock(side_effect=httpx.ReadTimeout("t"))
         respx.get(f"https://example.com/wp-content/{path.format('gone')}").mock(return_value=httpx.Response(404))
+        respx.route(url__regex=r".*/plugins/(gone|boom|timeout)/(README|Readme)\.txt").mock(
+            side_effect=lambda req: httpx.Response(404) if "gone" in req.url.path else (
+                httpx.ConnectError("x") if "boom" in req.url.path else httpx.ReadTimeout("t")))
         for slug in compromised_slugs():  # premium oracle probes (plugins only) are not under test here
             respx.route(url__regex=rf".*/plugins/{slug}/.*").mock(return_value=httpx.Response(404))
         respx.route(url__regex=r"https://example\.com/(wp-json|\?rest_route).*").mock(return_value=httpx.Response(404))  # REST namespace discovery

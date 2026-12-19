@@ -16,7 +16,7 @@ WP_HOME = '<html><head><meta name="generator" content="WordPress 6.4.2"/></head>
 PASSWORD = "S3cr3tPassw0rd"
 
 
-async def test_webshell_probes_carry_no_jar_cookie_and_no_user_header_normal_requests_do():
+async def test_webshell_probes_carry_no_jar_cookie_but_keep_user_headers():
     opts = ScanOptions(
         url="https://example.com",
         modules=["fingerprint", "webshells"],
@@ -38,7 +38,7 @@ async def test_webshell_probes_carry_no_jar_cookie_and_no_user_header_normal_req
     probes = [r for r in seen if r.url.path in probe_paths]
     normal = [r for r in seen if r.url.path not in probe_paths and not r.url.path.startswith("/wp-content/mu-plugins")]
     assert probes, "no webshell probe was sent"
-    assert all("x-api" not in r.headers and "cookie" not in r.headers for r in probes)
+    assert all(r.headers.get("x-api") == "topsecret" and "cookie" not in r.headers for r in probes)
     assert any(r.headers.get("x-api") == "topsecret" for r in normal)
 
 
