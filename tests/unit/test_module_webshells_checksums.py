@@ -18,16 +18,16 @@ def _make_ctx_with_creds(version: str = "6.4.2") -> ScanContext:
 async def test_reports_modified_core_file():
     """A core file with a different MD5 hash must emit PC-WSH-250."""
     ctx = _make_ctx_with_creds()
-    original_content = b"<?php // original wp-login.php content"
-    modified_content = b"<?php @eval($_POST['x']); // original wp-login.php content"
+    original_content = b"original readme.html content"
+    modified_content = b"evil() original readme.html content"
     expected_md5 = hashlib.md5(original_content).hexdigest()
-    checksums_json = {"checksums": {"wp-login.php": expected_md5}}
+    checksums_json = {"checksums": {"readme.html": expected_md5}}
 
     async with respx.mock:
         respx.get(
             "https://api.wordpress.org/core/checksums/1.0/?version=6.4.2&locale=en_US"
         ).mock(return_value=httpx.Response(200, json=checksums_json))
-        respx.get("https://example.com/wp-login.php").mock(
+        respx.get("https://example.com/readme.html").mock(
             return_value=httpx.Response(200, content=modified_content)
         )
         respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
@@ -40,15 +40,15 @@ async def test_reports_modified_core_file():
 async def test_no_finding_when_hash_matches():
     """No finding if the downloaded file matches the official MD5."""
     ctx = _make_ctx_with_creds()
-    content = b"<?php // official wp-login.php"
+    content = b"official readme.html"
     expected_md5 = hashlib.md5(content).hexdigest()
-    checksums_json = {"checksums": {"wp-login.php": expected_md5}}
+    checksums_json = {"checksums": {"readme.html": expected_md5}}
 
     async with respx.mock:
         respx.get(
             "https://api.wordpress.org/core/checksums/1.0/?version=6.4.2&locale=en_US"
         ).mock(return_value=httpx.Response(200, json=checksums_json))
-        respx.get("https://example.com/wp-login.php").mock(
+        respx.get("https://example.com/readme.html").mock(
             return_value=httpx.Response(200, content=content)
         )
         respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
@@ -83,3 +83,19 @@ async def test_skips_when_no_credentials():
         async with PlecostHTTPClient(ctx.opts) as http:
             findings = await ChecksumsDetector().detect(ctx, http)
     assert findings == []
+
+
+async def test_php_core_files_are_never_requested():
+    """PHP files are executed by the server: no request to them, no finding, wp-cron.php never hit."""
+    ctx = _make_ctx_with_creds()
+    php = ["index.php", "wp-login.php", "wp-cron.php", "wp-admin/admin-ajax.php", "wp-admin/admin-post.php"]
+    checksums_json = {"checksums": {p: "0" * 32 for p in php}}
+    async with respx.mock:
+        respx.get(
+            "https://api.wordpress.org/core/checksums/1.0/?version=6.4.2&locale=en_US"
+        ).mock(return_value=httpx.Response(200, json=checksums_json))
+        site = respx.route(url__regex=r"https://example\.com/.*").mock(return_value=httpx.Response(200, text="<html>"))
+        async with PlecostHTTPClient(ctx.opts) as http:
+            findings = await ChecksumsDetector().detect(ctx, http)
+    assert findings == []
+    assert not any(str(c.request.url).endswith(".php") for c in site.calls)

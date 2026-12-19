@@ -22,6 +22,9 @@ _QVER_RE = re.compile(r'\?ver=(\d{1,6}(?:\.\d{1,6}){0,4})(?![\w.])')
 _STYLE_VALID_RE = re.compile(r'(Theme\s+Name:|Version:|Author:|Text\s+Domain:)', re.IGNORECASE)
 
 
+_MAX_HTML_SLUGS = 50  # the target controls its HTML; also bounds the style.css version fetches
+
+
 class ThemesModule(ScanModule):
     name = "themes"
     depends_on = ["fingerprint"]
@@ -43,8 +46,12 @@ class ThemesModule(ScanModule):
             r = await http.get(ctx.url + "/")
             # ?ver= equal to the core version is WordPress's default for unversioned assets
             core_ver = ctx.wordpress_version or (am.group(1) if (am := _ASSET_VER_RE.search(r.text)) else None)
+            ignored = 0
             for m in _THEME_PATH_RE.finditer(r.text):
                 slug = m.group(1)
+                if slug not in found and len(found) >= _MAX_HTML_SLUGS:
+                    ignored += 1
+                    continue
                 ver_m = _QVER_RE.search(m.group(0))
                 ver = ver_m.group(1) if ver_m and ver_m.group(1) != core_ver else None
                 # Keep the best version seen: don't overwrite a known version with None
@@ -52,6 +59,9 @@ class ThemesModule(ScanModule):
                     found[slug] = ver
                 if active_theme is None:
                     active_theme = slug
+            if ignored:
+                ctx.add_error(self.name, ctx.url + "/", f"{ignored} theme paths beyond the cap of "
+                              f"{_MAX_HTML_SLUGS} ignored", "exception")
         except Exception as exc:
             tally.fail(ctx.url + "/", exc)
 

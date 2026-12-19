@@ -670,3 +670,26 @@ def test_ac9_cli_emits_deep_mode_warning():
     assert "mu-plugins PHP probe" not in fast_output, (
         f"AC-9: deep-mode warning must NOT appear in fast mode. Got: {fast_output!r}"
     )
+
+
+async def test_nonce_probe_and_catch_all_are_anonymous_and_do_not_follow_redirects():
+    """Review 2: catch-all probes carry no user headers; the POST probe never follows a redirect."""
+    from plecost.modules.webshells.detectors.mu_plugins import _confirm_china_chopper
+    from plecost.modules.webshells.base import BaseDetector
+
+    class _D(BaseDetector):
+        async def detect(self, ctx, http):  # pragma: no cover
+            return []
+
+    opts = ScanOptions(url="https://example.com", headers={"X-Token": "t0k"})
+    async with respx.mock:
+        a = respx.get("https://example.com/a").mock(return_value=httpx.Response(200, text="x" * 10))
+        b = respx.get("https://example.com/b").mock(return_value=httpx.Response(200, text="x" * 10))
+        post = respx.post("https://example.com/m.php").mock(
+            return_value=httpx.Response(307, headers={"location": "https://example.com/other.php"}))
+        other = respx.post("https://example.com/other.php").mock(return_value=httpx.Response(200))
+        async with PlecostHTTPClient(opts) as http:
+            assert await _D()._detect_catch_all(http, "https://example.com/a", "https://example.com/b") == 10
+            await _confirm_china_chopper(http, "https://example.com/m.php")
+    assert "x-token" not in a.calls[0].request.headers and "x-token" not in b.calls[0].request.headers
+    assert post.called and not other.called

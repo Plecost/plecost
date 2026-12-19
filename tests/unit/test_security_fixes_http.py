@@ -172,7 +172,8 @@ async def test_anonymous_request_still_uses_the_vhost(vhost):
 async def test_anonymous_request_keeps_http_auth_on_target_origin_only():
     """--http-auth is transport auth: anonymous probes keep it on the target, never elsewhere."""
     opts = ScanOptions(url="https://example.com",
-                       headers={"Authorization": _basic("u", "p"), "X-Token": "t0k"})
+                       headers={"Authorization": _basic("u", "p"), "X-Token": "t0k"},
+                       http_auth_header=_basic("u", "p"))
     async with respx.mock:
         respx.get("https://example.com/p").mock(
             return_value=httpx.Response(302, headers={"location": "https://evil.example/x"}))
@@ -184,3 +185,20 @@ async def test_anonymous_request_keeps_http_auth_on_target_origin_only():
     anon = target.calls[0].request.headers
     assert anon["authorization"] == _basic("u", "p") and "x-token" not in anon
     assert "authorization" not in evil.calls[0].request.headers
+
+
+async def test_anonymous_request_drops_bearer_authorization_header():
+    """Only the --http-auth value survives anonymous probes; a -H Authorization: Bearer does not."""
+    opts = ScanOptions(url="https://example.com", headers={"Authorization": "Bearer jwt.tok.en"})
+    async with respx.mock:
+        route = respx.get("https://example.com/q").mock(return_value=httpx.Response(200))
+        async with PlecostHTTPClient(opts) as client:
+            await client.get("https://example.com/q", anonymous=True)
+            await client.get("https://example.com/q")
+    assert "authorization" not in route.calls[0].request.headers
+    assert route.calls[1].request.headers["authorization"] == "Bearer jwt.tok.en"
+
+
+def test_url_userinfo_basic_auth_is_marked_as_http_auth():
+    opts = ScanOptions(url="https://u:p@example.com")
+    assert opts.http_auth_header == _basic("u", "p")

@@ -74,6 +74,7 @@ def test_http_auth_from_envvar(captured: list[ScanOptions]) -> None:
     r = runner.invoke(app, ["scan", "https://t.example"], env={"PLECOST_HTTP_AUTH": "u:p"})
     assert r.exit_code == 0
     assert captured[0].headers["Authorization"].startswith("Basic ")
+    assert captured[0].http_auth_header == captured[0].headers["Authorization"]
 
 
 @pytest.mark.parametrize(

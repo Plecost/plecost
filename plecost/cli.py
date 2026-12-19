@@ -57,13 +57,12 @@ def _acquire_db_lock(lock_path: Path) -> IO[Any]:
 
 
 def _release_db_lock(lock_file: IO[Any], lock_path: Path) -> None:
-    """Release the exclusive file lock and delete the lockfile."""
+    """Release the exclusive file lock. The lockfile is kept: unlinking it lets two processes lock different inodes."""
     try:
         if sys.platform != "win32":
             import fcntl
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
         lock_file.close()
-        lock_path.unlink(missing_ok=True)
     except Exception:
         pass
 
@@ -276,6 +275,7 @@ def scan(
             total_timeout=max_duration,
             brute_force_resume=brute_force_resume,
             brute_force_xmlrpc_multicall=brute_force_multicall,
+            http_auth_header=headers.get("Authorization") if http_auth is not None else None,
         )
 
         if deep:

@@ -78,7 +78,7 @@ class TestFileLock:
         lock_file = _acquire_db_lock(lock_path)
         assert lock_path.exists()
         _release_db_lock(lock_file, lock_path)
-        assert not lock_path.exists()
+        assert lock_path.exists()  # kept: unlinking would let two processes lock different inodes
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fcntl not available on Windows")
     def test_second_acquire_raises_runtime_error(self, tmp_path):

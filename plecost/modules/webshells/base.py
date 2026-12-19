@@ -31,10 +31,10 @@ class BaseDetector(ABC):
         is a catch-all. Returns the reference size; returns None if not catch-all.
         """
         try:
-            r_a = await http.get(probe_url_a)
+            r_a = await http.get(probe_url_a, anonymous=True)
             if r_a.status_code != 200:
                 return None
-            r_b = await http.get(probe_url_b)
+            r_b = await http.get(probe_url_b, anonymous=True)
             if r_b.status_code != 200:
                 return None
             size_a = len(r_a.content)

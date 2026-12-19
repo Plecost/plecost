@@ -127,26 +127,21 @@ MU_PLUGINS_NAMES: list[str] = [
     "functions.php", "config.php", "settings.php",
 ]
 
-# ── WordPress core files to verify via checksums API
+# ── Static WordPress core files to verify via the checksums API.
+# Only files the server sends as-is: a .php file is executed, so its output never matches the source MD5.
 WP_CORE_FILES_TO_CHECK: list[str] = [
-    "wp-login.php",
-    "wp-includes/functions.php",
-    "wp-includes/class-wp-hook.php",
-    "wp-includes/plugin.php",
-    "wp-includes/load.php",
-    "wp-admin/includes/plugin.php",
-    "wp-settings.php",
-    "index.php",
-    "wp-blog-header.php",
-    "xmlrpc.php",
-    "wp-cron.php",
-    "wp-includes/ms-functions.php",
-    "wp-includes/class-wp-error.php",
-    "wp-includes/capabilities.php",
-    "wp-includes/user.php",
-    "wp-admin/admin.php",
-    "wp-admin/admin-ajax.php",
-    "wp-admin/admin-post.php",
-    "wp-admin/includes/misc.php",
-    "wp-admin/includes/file.php",
+    "readme.html",
+    "license.txt",
+    "wp-includes/js/jquery/jquery.js",
+    "wp-includes/js/jquery/jquery.min.js",
+    "wp-includes/js/jquery/jquery-migrate.js",
+    "wp-includes/js/jquery/jquery-migrate.min.js",
+    "wp-includes/js/underscore.min.js",
+    "wp-includes/js/wp-embed.min.js",
+    "wp-includes/js/comment-reply.min.js",
+    "wp-includes/js/wp-emoji-release.min.js",
+    "wp-includes/css/dashicons.min.css",
+    "wp-includes/css/buttons.min.css",
+    "wp-admin/css/login.min.css",
+    "wp-admin/js/common.min.js",
 ]

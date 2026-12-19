@@ -20,6 +20,7 @@ _USERS_REST_URLS = (
     "/wp-json/wp/v2/users?per_page=100&page={page}",
     "/?rest_route=/wp/v2/users&per_page=100&page={page}",
 )
+_MAX_USERS = 1000  # the target controls the REST user list
 
 
 class UsersModule(ScanModule):
@@ -74,14 +75,21 @@ class UsersModule(ScanModule):
                     if not isinstance(page_data, list):
                         break
                     all_users.extend(page_data)
+                    if len(all_users) >= _MAX_USERS:
+                        break
                 except Exception:
                     break
 
+            if len(all_users) > _MAX_USERS:
+                ctx.add_error(self.name, page_url.format(page=1),
+                              f"REST user list capped at {_MAX_USERS} users", "exception")
+                all_users = all_users[:_MAX_USERS]
+
+            seen = {ex.username.lower() for ex in ctx.users}
             for u in all_users:
                 slug = u.get("slug", "")
-                if slug and not any(
-                    ex.username.lower() == slug.lower() for ex in ctx.users
-                ):
+                if slug and slug.lower() not in seen:
+                    seen.add(slug.lower())
                     ctx.add_user(User(
                         id=u.get("id"),
                         username=slug,

@@ -42,7 +42,7 @@ async def _confirm_china_chopper(
         # Payload 1: PHP executes strrev() → produces the forward nonce
         direct_payload = f'printf(strrev("{reversed_nonce}"));'
         try:
-            r = await http.post(url, data={param: direct_payload}, anonymous=True)
+            r = await http.post(url, data={param: direct_payload}, anonymous=True, follow_redirects=False)
             if nonce in r.text:
                 return (True, param)
         except Exception:
@@ -52,7 +52,7 @@ async def _confirm_china_chopper(
         b64_inner = base64.b64encode(direct_payload.encode()).decode()
         b64_payload = f'eval(base64_decode("{b64_inner}"));'
         try:
-            r = await http.post(url, data={param: b64_payload}, anonymous=True)
+            r = await http.post(url, data={param: b64_payload}, anonymous=True, follow_redirects=False)
             if nonce in r.text:
                 return (True, param)
         except Exception:

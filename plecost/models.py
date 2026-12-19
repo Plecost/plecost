@@ -380,6 +380,9 @@ class ScanOptions:
     follow_redirects: bool = True  # default for requests that do not pass follow_redirects
     brute_force_resume: str | None = None  # JSON state file, updated while the attack runs
     brute_force_xmlrpc_multicall: bool = False  # only used when the WordPress version is known and < 4.4
+    # The Authorization value built from --http-auth or URL userinfo (Basic). Only this exact value is
+    # kept on anonymous probes; any other Authorization header (Bearer, app password) is dropped there.
+    http_auth_header: str | None = field(default=None, repr=False)
     # Never valid: only present so a mistaken ScanOptions(user=..., password=...) gets a useful hint
     user: InitVar[str | None] = None
     password: InitVar[str | None] = None
@@ -387,5 +390,8 @@ class ScanOptions:
     def __post_init__(self, user: str | None, password: str | None) -> None:
         if user is not None or password is not None:
             raise TypeError("ScanOptions has no 'user'/'password': use credentials=(user, password)")
+        had_auth = any(k.lower() == "authorization" for k in self.headers)
         self.url, self.headers = strip_url_userinfo(self.url, self.headers)
+        if not had_auth and self.http_auth_header is None:
+            self.http_auth_header = self.headers.get("Authorization")  # added from URL userinfo
         validate_headers(self.headers)
