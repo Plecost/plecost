@@ -88,6 +88,7 @@ class CVEsModule(ScanModule):
             module=self.name,
             cve_id=vuln.cve_id,
             has_exploit=vuln.has_exploit,
+            kev=vuln.kev,
             fixed_version=vuln.version_end_excl,
             affected_range=version_range,
             component=vuln.software_slug,

@@ -716,6 +716,21 @@
       "title": "Versión del tema divulgada",
       "description": "La versión del tema se puede leer públicamente en su style.css.",
       "remediation": "Mantener los temas actualizados. Eliminar los que no se usen."
+    },
+    "pc_thm_002": {
+      "title": "Tema desactualizado",
+      "description": "La versión instalada del tema es anterior a la última publicada en WordPress.org.",
+      "remediation": "Actualizar el tema a la última versión."
+    },
+    "pc_plg_001": {
+      "title": "Plugin desactualizado",
+      "description": "La versión instalada del plugin es anterior a la última publicada en WordPress.org.",
+      "remediation": "Actualizar el plugin a la última versión."
+    },
+    "pc_plg_002": {
+      "title": "El plugin parece abandonado",
+      "description": "El plugin no ha recibido ninguna actualización en más de dos años y puede tener vulnerabilidades sin parchear.",
+      "remediation": "Sustituir el plugin por una alternativa mantenida."
     }
   }
 }

@@ -37,6 +37,7 @@ class VulnerabilityRecord:
     has_exploit: bool
     published_at: str
     match_confidence: float
+    kev: bool = False
 
 
 class CVEStore:
@@ -152,6 +153,7 @@ class CVEStore:
             remediation=row.remediation,
             references=json.loads(row.references_json or "[]"),
             has_exploit=row.has_exploit,
+            kev=bool(row.kev),
             published_at=row.published_at,
             match_confidence=row.match_confidence,
         )

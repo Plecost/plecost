@@ -127,7 +127,7 @@ class Finding:
     # Typed CVE fields (additive; only populated for PC-CVE-* findings)
     cve_id: str | None = None
     has_exploit: bool = False
-    kev: bool = False  # not populated: the CVE DB folds CISA KEV into has_exploit
+    kev: bool = False  # CISA Known Exploited Vulnerabilities
     fixed_version: str | None = None
     affected_range: str | None = None
     component: str | None = None  # plugin/theme slug, or "wordpress"

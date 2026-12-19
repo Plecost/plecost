@@ -146,6 +146,7 @@ def _build_values(record: dict[str, Any]) -> dict[str, Any]:
         "remediation": record.get("remediation", ""),
         "references_json": json.dumps(references),
         "has_exploit": has_exploit,
+        "kev": bool(record.get("kev")),
         "published_at": record.get("published_at", ""),
     }
 

@@ -45,7 +45,8 @@ KNOWN_FINDING_IDS = [
     "PC-EMRG-001", "PC-EMRG-002", "PC-EMRG-003", "PC-EMRG-004", "PC-EMRG-005",
     "PC-BRUTE-001", "PC-BRUTE-002", "PC-BRUTE-003", "PC-BRUTE-004",
     "PC-WPH-001",
-    "PC-THM-001",
+    "PC-THM-001", "PC-THM-002",
+    "PC-PLG-001", "PC-PLG-002",
 ]
 
 _ID_PATTERN = re.compile(r'^PC-[A-Z]+-\d{3}$')

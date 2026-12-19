@@ -129,13 +129,14 @@ _LATEST_VERSION_COLUMNS = [
     ("plugins_wordlist", "latest_version", "VARCHAR(50) DEFAULT ''"),
     ("themes_wordlist", "latest_version", "VARCHAR(50) DEFAULT ''"),
 ]
+_KEV_COLUMN = ("normalized_vulns", "kev", "BOOLEAN DEFAULT FALSE")
 
 
 async def _apply_pg_migrations(conn: Any) -> None:
     """Add columns missing on existing PostgreSQL tables (create_all never alters)."""
     from sqlalchemy import text
 
-    for table, column, definition in _LATEST_VERSION_COLUMNS:
+    for table, column, definition in [*_LATEST_VERSION_COLUMNS, _KEV_COLUMN]:
         await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}"))
 
 
@@ -147,11 +148,12 @@ async def _apply_sqlite_migrations(conn: Any) -> None:
         # (table, column, column_definition)
         ("themes_wordlist", "active_installs", "INTEGER DEFAULT 0"),
         *_LATEST_VERSION_COLUMNS,
+        _KEV_COLUMN,
     ]
     for table, column, definition in migrations:
         result = await conn.execute(text(f"PRAGMA table_info({table})"))
         existing_columns = {row[1] for row in result.fetchall()}
-        if column not in existing_columns:
+        if existing_columns and column not in existing_columns:  # empty = table absent
             await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
 
 
@@ -323,12 +325,12 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
             result = await session.execute(
                 update(NormalizedVuln)
                 .where(NormalizedVuln.cve_id.in_(kev_ids))
-                .values(has_exploit=True)
+                .values(has_exploit=True, kev=True)
             )
             await session.commit()
             count = result.rowcount  # type: ignore[attr-defined]
         if count > 0:
-            logger.info(f"CISA KEV: {count} CVE(s) marked as has_exploit=True")
+            logger.info(f"CISA KEV: {count} CVE(s) marked as KEV")
         else:
             logger.info("CISA KEV: no matching CVEs in local DB")
     except Exception as exc:

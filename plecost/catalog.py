@@ -667,6 +667,30 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "references": [],
         "remediation_id": "REM-THM-001",
     },
+    "PC-THM-002": {
+        "title": "Outdated theme",
+        "severity": "LOW",
+        "description": "The installed theme version is older than the latest release published on WordPress.org.",
+        "remediation": "Update the theme to the latest version.",
+        "references": [],
+        "remediation_id": "REM-THM-002",
+    },
+    "PC-PLG-001": {
+        "title": "Outdated plugin",
+        "severity": "LOW",
+        "description": "The installed plugin version is older than the latest release published on WordPress.org.",
+        "remediation": "Update the plugin to the latest version.",
+        "references": [],
+        "remediation_id": "REM-PLG-001",
+    },
+    "PC-PLG-002": {
+        "title": "Plugin appears abandoned",
+        "severity": "MEDIUM",
+        "description": "The plugin has not received an update in more than two years and may contain unpatched vulnerabilities.",
+        "remediation": "Replace the plugin with a maintained alternative.",
+        "references": [],
+        "remediation_id": "REM-PLG-002",
+    },
 }
 
 # Dynamic IDs: one per CVE, built by modules/cves.py as PC-CVE-<cve_id> / REM-CVE-<cve_id>

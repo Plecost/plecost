@@ -107,6 +107,7 @@ async def _upsert_entry(session: AsyncSession, entry: dict[str, Any]) -> None:
         "remediation": entry.get("remediation", ""),
         "references_json": json.dumps(entry.get("references", [])),
         "has_exploit": entry.get("has_exploit", False),
+        "kev": bool(entry.get("kev")),
         "published_at": entry.get("published_at", ""),
     }
     if existing:

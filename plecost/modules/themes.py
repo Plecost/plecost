@@ -33,6 +33,7 @@ class ThemesModule(ScanModule):
 
         # Passive: scan homepage for theme paths
         found: dict[str, str | None] = {}  # slug -> version
+        active: set[str] = set()  # slugs confirmed by an active style.css probe
         active_theme: str | None = None
         tally = Tally(ctx, self.name)
         try:
@@ -57,7 +58,7 @@ class ThemesModule(ScanModule):
         baseline_is_404 = True
         baseline_is_soft_200 = False  # server returns 200 for non-existent paths
         if ctx.opts.passive_only:
-            await self._finish(ctx, found, active_theme, tally)
+            await self._finish(ctx, found, active_theme, active, tally)
             return
         try:
             probe = await http.get(f"{ctx.url}/wp-content/themes/__plecost_probe__/style.css")
@@ -81,6 +82,7 @@ class ThemesModule(ScanModule):
                 else:
                     exists = r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
                 if exists:
+                    active.add(slug)
                     ver = None
                     if r.status_code == 200 and (m := _CSS_VER_RE.search(r.text)):
                         ver = m.group(1)
@@ -115,15 +117,17 @@ class ThemesModule(ScanModule):
                             return
                         if m := _CSS_VER_RE.search(r.text):
                             found[slug] = m.group(1)
+                            active.add(slug)
                 except Exception as exc:
                     tally.fail(url, exc)
 
             await run_pool(no_version, ctx.opts.concurrency, fetch_passive_version)
 
-        await self._finish(ctx, found, active_theme, tally)
+        await self._finish(ctx, found, active_theme, active, tally)
 
     async def _finish(
-        self, ctx: ScanContext, found: dict[str, str | None], active_theme: str | None, tally: Tally,
+        self, ctx: ScanContext, found: dict[str, str | None], active_theme: str | None,
+        active: set[str], tally: Tally,
     ) -> None:
         tally.done()
         meta = await load_meta(ctx, self._store, "themes", list(found))
@@ -135,6 +139,18 @@ class ThemesModule(ScanModule):
                 url=f"{ctx.url}/wp-content/themes/{slug}/",
                 outdated=is_outdated(version, latest), active=is_active
             ))
+            if is_outdated(version, latest):
+                ctx.add_finding(Finding(
+                    id="PC-THM-002", remediation_id="REM-THM-002",
+                    title=f"Outdated theme: {slug} {version} (latest {latest})",
+                    severity=Severity.LOW,
+                    description=f"Theme '{slug}' is at version {version}; the latest release is {latest}.",
+                    evidence={"slug": slug, "installed_version": str(version), "latest_version": latest,
+                              "method": "active" if slug in active else "passive"},
+                    remediation="Update the theme to the latest version.",
+                    references=[], cvss_score=None, module=self.name,
+                    component=slug, component_type="theme", installed_version=version,
+                ))
             if version:
                 ctx.add_finding(Finding(
                     id="PC-THM-001", remediation_id="REM-THM-001",

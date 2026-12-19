@@ -30,6 +30,7 @@ class NormalizedVuln(Base):
     remediation: Mapped[str] = mapped_column(Text, default="")
     references_json: Mapped[str] = mapped_column(Text, default="[]")
     has_exploit: Mapped[bool] = mapped_column(Boolean, default=False)
+    kev: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     published_at: Mapped[str] = mapped_column(String(30), default="")
 
     __table_args__ = (

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient
-from plecost.models import Plugin
+from plecost.models import Finding, Plugin, Severity
 from plecost.modules._wordlist import Tally, is_abandoned, is_outdated, load_meta, run_pool
 from plecost.modules.base import ScanModule
 
@@ -33,6 +33,7 @@ class PluginsModule(ScanModule):
 
         # Passive: scan homepage for plugin paths
         found: dict[str, str | None] = {}  # slug -> version
+        active: set[str] = set()  # slugs confirmed by an active readme.txt probe
         tally = Tally(ctx, self.name)
         try:
             r = await http.get(ctx.url + "/")
@@ -55,7 +56,7 @@ class PluginsModule(ScanModule):
         baseline_is_404 = True
         baseline_is_soft_200 = False  # server returns 200 for non-existent paths
         if ctx.opts.passive_only:
-            await self._finish(ctx, found, tally)
+            await self._finish(ctx, found, active, tally)
             return
         try:
             probe = await http.get(f"{ctx.url}/wp-content/plugins/__plecost_probe__/readme.txt")
@@ -79,6 +80,7 @@ class PluginsModule(ScanModule):
                 else:
                     exists = r.status_code == 200 or (baseline_is_404 and r.status_code == 403)
                 if exists:
+                    active.add(slug)
                     ver = None
                     if r.status_code == 200 and (m := _VER_RE.search(r.text)):
                         ver = m.group(1)
@@ -120,14 +122,17 @@ class PluginsModule(ScanModule):
                             return
                         if m := _VER_RE.search(r.text):
                             found[slug] = m.group(1)
+                            active.add(slug)
                 except Exception as exc:
                     tally.fail(url, exc)
 
             await run_pool(no_version, ctx.opts.concurrency, fetch_passive_version)
 
-        await self._finish(ctx, found, tally)
+        await self._finish(ctx, found, active, tally)
 
-    async def _finish(self, ctx: ScanContext, found: dict[str, str | None], tally: Tally) -> None:
+    async def _finish(
+        self, ctx: ScanContext, found: dict[str, str | None], active: set[str], tally: Tally,
+    ) -> None:
         tally.done()
         meta = await load_meta(ctx, self._store, "plugins", list(found))
         for slug, version in found.items():
@@ -137,3 +142,27 @@ class PluginsModule(ScanModule):
                 url=f"{ctx.url}/wp-content/plugins/{slug}/",
                 outdated=is_outdated(version, latest), abandoned=is_abandoned(updated)
             ))
+            method = "active" if slug in active else "passive"
+            if is_outdated(version, latest):
+                ctx.add_finding(Finding(
+                    id="PC-PLG-001", remediation_id="REM-PLG-001",
+                    title=f"Outdated plugin: {slug} {version} (latest {latest})",
+                    severity=Severity.LOW,
+                    description=f"Plugin '{slug}' is at version {version}; the latest release is {latest}.",
+                    evidence={"slug": slug, "installed_version": str(version), "latest_version": latest,
+                              "method": method},
+                    remediation="Update the plugin to the latest version.",
+                    references=[], cvss_score=None, module=self.name,
+                    component=slug, component_type="plugin", installed_version=version,
+                ))
+            if is_abandoned(updated):
+                ctx.add_finding(Finding(
+                    id="PC-PLG-002", remediation_id="REM-PLG-002",
+                    title=f"Plugin appears abandoned: {slug}",
+                    severity=Severity.MEDIUM,
+                    description=f"Plugin '{slug}' has not been updated since {updated[:10]} (more than 2 years).",
+                    evidence={"slug": slug, "last_updated": updated[:10], "method": method},
+                    remediation="Replace the plugin with a maintained alternative.",
+                    references=[], cvss_score=None, module=self.name,
+                    component=slug, component_type="plugin", installed_version=version,
+                ))

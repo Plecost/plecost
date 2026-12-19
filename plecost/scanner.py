@@ -152,6 +152,14 @@ class Scanner:
         store = None
         try:
             store = CVEStore.from_url(db_url)
+            if db_url.startswith("sqlite") and store._engine is not None:
+                # Old local DBs lack newer columns (kev): add them best-effort so queries do not fail.
+                from plecost.database.update import _apply_sqlite_migrations
+                try:
+                    async with store._engine.begin() as conn:
+                        await _apply_sqlite_migrations(conn)
+                except Exception:
+                    pass  # read-only DB: findings fall back to the module error path
             plugin_top_n = opts.plugin_wordlist_size if opts.plugin_wordlist_size is not None else (None if opts.deep else 150)
             theme_top_n = opts.theme_wordlist_size if opts.theme_wordlist_size is not None else (None if opts.deep else 50)
             plugin_wl = await store.get_plugins_wordlist(top_n=plugin_top_n)
@@ -172,8 +180,8 @@ class Scanner:
     def _build_modules(self, store: Any, plugin_wl: list[str], theme_wl: list[str]) -> list[ScanModule]:
         modules: list[ScanModule] = [
             FingerprintModule(), WAFModule(),
-            PluginsModule(wordlist=plugin_wl),
-            ThemesModule(wordlist=theme_wl),
+            PluginsModule(wordlist=plugin_wl, store=store),
+            ThemesModule(wordlist=theme_wl, store=store),
             UsersModule(), XMLRPCModule(), RESTAPIModule(),
             MisconfigsModule(), DirectoryListingModule(),
             HTTPHeadersModule(), SSLTLSModule(),

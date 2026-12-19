@@ -53,22 +53,12 @@ async def load_meta(ctx: ScanContext, store: CVEStore | None, kind: str, slugs: 
     """slug -> (latest_version, last_updated) from the local DB; {} if the DB is unavailable."""
     if not slugs:
         return {}
-    own = None
+    if store is None:
+        return {}
     try:
-        if store is None:
-            import os
-            from pathlib import Path
-
-            from plecost.database.store import CVEStore
-            url = ctx.opts.db_url or os.environ.get("PLECOST_DB_URL") or (
-                f"sqlite+aiosqlite:///{Path.home() / '.plecost' / 'db' / 'plecost.db'}")
-            store = own = CVEStore.from_url(url)
         return await store.get_wordlist_meta(kind, slugs)
     except Exception:
         return {}
-    finally:
-        if own is not None:
-            await own.dispose()
 
 
 def is_outdated(installed: str | None, latest: str | None) -> bool:

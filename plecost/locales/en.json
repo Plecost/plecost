@@ -717,6 +717,21 @@
       "title": "Theme version disclosed",
       "description": "The theme version is publicly readable from its style.css file.",
       "remediation": "Keep themes updated. Remove unused themes."
+    },
+    "pc_thm_002": {
+      "title": "Outdated theme",
+      "description": "The installed theme version is older than the latest release published on WordPress.org.",
+      "remediation": "Update the theme to the latest version."
+    },
+    "pc_plg_001": {
+      "title": "Outdated plugin",
+      "description": "The installed plugin version is older than the latest release published on WordPress.org.",
+      "remediation": "Update the plugin to the latest version."
+    },
+    "pc_plg_002": {
+      "title": "Plugin appears abandoned",
+      "description": "The plugin has not received an update in more than two years and may contain unpatched vulnerabilities.",
+      "remediation": "Replace the plugin with a maintained alternative."
     }
   }
 }
