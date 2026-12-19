@@ -24,30 +24,28 @@ class SSLTLSModule(ScanModule):
             return
         http_url = ctx.url.replace("https://", "http://", 1)
         try:
-            # Use a fresh client without follow_redirects to check redirect
-            async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-                r = await client.get(http_url + "/")
-                if r.status_code not in (301, 302, 308):
-                    ctx.add_finding(Finding(
-                        id="PC-SSL-001", remediation_id="REM-SSL-001",
-                        title="HTTP to HTTPS redirect is missing",
-                        severity=Severity.HIGH,
-                        description="The site does not redirect HTTP traffic to HTTPS.",
-                        evidence={"url": http_url, "status_code": r.status_code},
-                        remediation="Configure web server to redirect all HTTP traffic to HTTPS.",
-                        references=["https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html"],
-                        cvss_score=None, module=self.name
-                    ))
+            # Shared client (proxy, caps, SSRF guard); no redirect following to see the raw status
+            r = await http.get(http_url + "/", follow_redirects=False)
+            if r.status_code not in (301, 302, 308):
+                ctx.add_finding(Finding(
+                    id="PC-SSL-001", remediation_id="REM-SSL-001",
+                    title="HTTP to HTTPS redirect is missing",
+                    severity=Severity.HIGH,
+                    description="The site does not redirect HTTP traffic to HTTPS.",
+                    evidence={"url": http_url, "status_code": r.status_code},
+                    remediation="Configure web server to redirect all HTTP traffic to HTTPS.",
+                    references=["https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Strict_Transport_Security_Cheat_Sheet.html"],
+                    cvss_score=None, module=self.name
+                ))
         except Exception:
             pass
 
     async def _check_ssl_cert(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         """Check for SSL certificate issues."""
-        if not ctx.url.startswith("https://"):
-            return
+        if not ctx.url.startswith("https://") or not ctx.opts.verify_ssl:
+            return  # with verify_ssl=False the shared client cannot see certificate errors
         try:
-            async with httpx.AsyncClient(timeout=10, verify=True) as client:
-                await client.get(ctx.url + "/")
+            await http.get(ctx.url + "/")
         except (httpx.ConnectError, httpx.TransportError) as e:
             if "ssl" in str(e).lower() or "certificate" in str(e).lower() or "tls" in str(e).lower():
                 ctx.add_finding(Finding(

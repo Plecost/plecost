@@ -1,4 +1,5 @@
 import pytest
+from plecost.engine.http_client import PlecostHTTPClient
 from plecost.engine.scheduler import Scheduler
 from plecost.engine.context import ScanContext
 from plecost.modules.base import ScanModule
@@ -32,7 +33,7 @@ async def test_scheduler_respects_dependencies():
     ctx = ScanContext(opts)
     modules = [ModuleA(), ModuleB(), ModuleC()]
     scheduler = Scheduler(modules)
-    await scheduler.run(ctx, http=None)
+    await scheduler.run(ctx, http=PlecostHTTPClient(opts))
     assert ctx.is_wordpress is True
 
 
@@ -55,7 +56,7 @@ async def test_scheduler_calls_callbacks():
         on_module_start=started.append,
         on_module_done=done.append,
     )
-    await scheduler.run(ctx, http=None)
+    await scheduler.run(ctx, http=PlecostHTTPClient(opts))
     assert started == ["simple"]
     assert done == ["simple"]
 
@@ -79,6 +80,6 @@ async def test_scheduler_skips_excluded_modules():
             executed.append("b")
 
     scheduler = Scheduler([TrackA(), TrackB()])
-    await scheduler.run(ctx, http=None)
+    await scheduler.run(ctx, http=PlecostHTTPClient(opts))
     assert "a" in executed
     assert "b" not in executed

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 from plecost.models import (
     Finding,
@@ -14,6 +15,29 @@ from plecost.models import (
     WooCommerceInfo,
     WPECommerceInfo,
 )
+
+
+MAX_EVIDENCE_ITEMS = 200
+MAX_TITLE_CHARS = 300
+
+
+def _truncate(value: Any, cap: int) -> Any:
+    """Recursively cap strings and collection sizes inside evidence."""
+    if isinstance(value, str):
+        return value[:cap] + f"…[truncated {len(value) - cap} chars]" if len(value) > cap else value
+    if isinstance(value, dict):
+        items = list(value.items())
+        out = {k: _truncate(v, cap) for k, v in items[:MAX_EVIDENCE_ITEMS]}
+        if len(items) > MAX_EVIDENCE_ITEMS:
+            out["..."] = f"{len(items) - MAX_EVIDENCE_ITEMS} more"
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
+        seq = list(value)
+        out_l = [_truncate(v, cap) for v in seq[:MAX_EVIDENCE_ITEMS]]
+        if len(seq) > MAX_EVIDENCE_ITEMS:
+            out_l.append(f"...{len(seq) - MAX_EVIDENCE_ITEMS} more")
+        return out_l
+    return value
 
 
 class ScanContext:
@@ -53,9 +77,10 @@ class ScanContext:
     def add_finding(self, finding: Finding) -> None:
         cap = self.opts.max_evidence_chars
         if cap is not None:
-            for k, v in finding.evidence.items():
-                if isinstance(v, str) and len(v) > cap:
-                    finding.evidence[k] = v[:cap] + f"…[truncated {len(v) - cap} chars]"
+            finding.evidence = _truncate(finding.evidence, cap)
+            finding.title = finding.title[:MAX_TITLE_CHARS]
+            if len(finding.description) > cap:
+                finding.description = finding.description[:cap] + f"…[truncated {len(finding.description) - cap} chars]"
         self.findings.append(finding)
         if self._on_finding:
             self._on_finding(finding)
@@ -70,7 +95,7 @@ class ScanContext:
         self.users.append(user)
 
     def add_error(self, module: str, target: str, error: str, kind: str = "exception") -> None:
-        """Record a non-fatal error. kind: 'network' | 'timeout' | 'exception'."""
+        """Record a non-fatal error. kind: 'network' | 'timeout' | 'exception' | 'blocked'."""
         self.errors.append(ScanError(module=module, target=target, error=error, kind=kind))
 
     def mark_coverage(self, module: str, checked: int, failed: int) -> None:

@@ -54,11 +54,16 @@ class Scheduler:
                 if self._on_module_start:
                     self._on_module_start(m.name)
                 try:
-                    await asyncio.wait_for(m.run(ctx, http), timeout)
+                    async with asyncio.timeout(timeout) as limit:
+                        await m.run(ctx, http)
                     ctx.set_status(m.name, "completed")
-                except TimeoutError:
-                    ctx.set_status(m.name, "timed_out")
-                    ctx.add_error(m.name, ctx.url, f"module exceeded {timeout}s", "timeout")
+                except TimeoutError as e:
+                    if limit.expired():
+                        ctx.set_status(m.name, "timed_out")
+                        ctx.add_error(m.name, ctx.url, f"module exceeded {timeout}s", "timeout")
+                    else:  # raised by the module itself, not by our deadline
+                        ctx.set_status(m.name, "failed")
+                        ctx.add_error(m.name, ctx.url, f"{type(e).__name__}: {e}", "timeout")
                 except Exception as e:
                     ctx.set_status(m.name, "failed")
                     ctx.add_error(m.name, ctx.url, f"{type(e).__name__}: {e}", "exception")
@@ -71,4 +76,9 @@ class Scheduler:
             finally:
                 events[m.name].set()
 
-        await asyncio.gather(*[run_module(m) for m in active.values()])
+        try:
+            await asyncio.gather(*[run_module(m) for m in active.values()])
+        finally:
+            # modules swallow request errors, so surface SSRF refusals explicitly
+            for host, url in http.blocked.items():
+                ctx.add_error("http", url, f"BlockedDestinationError: destination {host} is not a public address", "blocked")

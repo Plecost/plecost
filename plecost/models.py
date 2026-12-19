@@ -239,7 +239,7 @@ class ScanError:
     module: str
     target: str
     error: str
-    kind: str = "exception"  # 'network' | 'timeout' | 'exception'
+    kind: str = "exception"  # 'network' | 'timeout' | 'exception' | 'blocked'
 
 
 @dataclass
@@ -306,6 +306,7 @@ class ScanOptions:
     user_agent: str = "Plecost/4.0"
     random_user_agent: bool = False
     verify_ssl: bool = True
+    allow_private_networks: bool = True  # False (SaaS): refuse private/loopback/link-local targets on every hop
     force: bool = False
     deep: bool = False  # False = fast mode (top 150 plugins, top 50 themes); True = full wordlist
     output: str | None = None
