@@ -92,6 +92,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - Library API: `await update_db(db_url)` / `await db_status(db_url)`; works on SQLite and PostgreSQL (lease row `update_lock` in db_metadata, no advisory locks: PgBouncer)
 - Patches are produced by plecost-db `sync-feed` (NVD JSON 2.0 data feeds; NVD stopped CPE enrichment on 2026-04-15, so slug/version come from references + description)
 - `module_options["plugins"]["wporg_check"]="false"` disables the api.wordpress.org closed/listed check (sets `Plugin.wporg_status`)
+- Releases to PyPI are local: `rm -rf dist && uv build && uvx twine upload dist/*`, then tag + `gh release create` (the pypi-publish workflow is manual only)
 - NVD API rate limit: 6s between requests without API key; use `NVD_API_KEY` env var for higher limit
 - Patch files on GitHub: release tag `db-patches` — `index.json`, `full.json`, `patch-YYYY-MM-DD.json`
 - Architecture docs: `docs/cve-patch-system/`
@@ -212,7 +213,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - Language priority: `--lang` CLI flag → `PLECOST_LANG` env var → system locale → English fallback
 - Finding ID → i18n key: `PC-WPEC-001` → `"findings.pc_wpec_001.{title,description,remediation}"`; rule: `.lower().replace("-", "_")`
 - Avoid loop variable named `t` — it shadows the `t()` i18n import (use `th`, `item`, etc. instead)
-- No CHANGELOG entries: history is git with conventional commits
+- CHANGELOG.md: one entry per release (Dani asked for it in 4.10); day-to-day history is git with conventional commits
 
 ## Webshell Detection — China Chopper
 - `GET /wp-content/mu-plugins/*.php → HTTP 200 + 0 bytes` es la firma EXACTA de China Chopper — NO suprimir ni bajar severidad; emitir `PC-WSH-150` CRITICAL siempre
