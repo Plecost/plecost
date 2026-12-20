@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import logging
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -12,6 +13,7 @@ from typing import Annotated
 import typer
 
 from plecost.server.settings import ApiSettings, WorkerSettings
+from plecost.server.tasks import build_worker
 
 _REQUIRED_MODULES = ("fastapi", "uvicorn", "streaq")
 MISSING_EXTRA_MESSAGE = (
@@ -256,7 +258,8 @@ def worker(
         )
     except ValueError as exc:
         raise _fail(str(exc)) from exc
-    built = _load_module("plecost.server.tasks").build_worker(settings)  # (worker, task)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    server, _ = build_worker(settings)
     if check:
         try:
             asyncio.run(_ping(settings.redis_url))
@@ -264,7 +267,7 @@ def worker(
             raise _fail(f"cannot reach Redis at {settings.redis_url}: {exc}") from exc
         typer.echo("ok")
         return
-    built[0].run_sync()
+    server.run_sync()
 
 
 def main() -> None:
