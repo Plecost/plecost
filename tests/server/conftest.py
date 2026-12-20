@@ -13,8 +13,8 @@ from contextlib import asynccontextmanager
 import pytest
 import uvicorn
 
-from tests.server.fake_wordpress import make_app
 from tests.server.docker_context import DOCKER_CONTEXT
+from tests.server.fake_wordpress import make_app
 
 
 def _free_port() -> int:

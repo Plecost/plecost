@@ -28,8 +28,8 @@ from plecost.server.app import ApiState, create_app
 from plecost.server.models import ScanState
 from plecost.server.settings import BUILTIN_MAX_RESPONSE_BYTES, ApiSettings
 from plecost.server.tasks import ScanOutput
-from tests.server.test_worker import SECRET, worker_process
 from tests.server.docker_context import DOCKER_CONTEXT
+from tests.server.test_worker import SECRET, worker_process
 
 UNKNOWN: Final = "6f4f7a3e-8f4e-4b0e-9a55-0c1c1f3b2a11"
 

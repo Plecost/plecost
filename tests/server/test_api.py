@@ -19,8 +19,8 @@ import pytest
 from plecost.server import app as app_module
 from plecost.server.app import create_app
 from plecost.server.settings import ApiSettings
-from tests.server.test_worker import SECRET, worker_process
 from tests.server.docker_context import DOCKER_CONTEXT
+from tests.server.test_worker import SECRET, worker_process
 
 TOKEN = "t" * 32
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

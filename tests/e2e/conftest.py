@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+
 from tests.server.docker_context import DOCKER_CONTEXT
 
 COMPOSE_FILE = Path(__file__).with_name("docker-compose.server.yml")

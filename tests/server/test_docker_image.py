@@ -7,6 +7,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+
 from tests.server.docker_context import DOCKER_CONTEXT
 
 ROOT = Path(__file__).resolve().parents[2]
