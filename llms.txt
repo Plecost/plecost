@@ -102,6 +102,43 @@ Format `PC-<MODULE>-<NNN>`, stable and permanent (for example `PC-MCFG-001` wp-c
 - Python 3.12 to 3.15 only (`requires-python >=3.12`); an older system Python cannot install the package.
 - Environment variables: PLECOST_DB_URL, PLECOST_TIMEOUT, PLECOST_OUTPUT, PLECOST_LANG, PLECOST_HTTP_AUTH, GITHUB_TOKEN, PLECOST_DB_ALLOW_UNSIGNED.
 
+## REST API server (plecost-server)
+
+Optional second command for programs that need scans over HTTP. Own license (plecost/server/LICENSE): free only for an organization running it on its own infrastructure, with its own staff, to scan its own sites; a consultancy installing it at a client or running it for clients needs a commercial license (daniel@danielalfocea.com), paid or not. For audits use the CLI. Full guide: docs/server.md.
+
+    pip install "plecost[server]"      # needs Redis >= 7 or Valkey; without the extra the command exits 2 with 'plecost was installed without the server feature: pip install "plecost[server]"'
+    docker run --rm --entrypoint plecost-server ghcr.io/plecost/plecost api --help     # image default entrypoint stays `plecost`
+    plecost-server api                 # REST API, enqueues scans, never scans
+    plecost-server worker              # pulls scans from Redis and runs them
+    plecost-server worker --check      # validate settings + ping Redis (+ read --db-url), print ok, exit 0; exit 2 on failure (probe)
+
+Architecture: api -> Redis Streams (streaq) -> workers. Any number of each. Results and progress live in Redis 24 h, then 404. The CVE database is updated by a separate job (`plecost update-db`), never by api or worker. Every option is a flag and an env var (flag wins).
+
+`api` options (flag, env var, default): `--redis-url` PLECOST_REDIS_URL redis://localhost:6379 (use redis://:PASSWORD@host:6379, rediss:// for TLS); `--api-token` PLECOST_API_TOKEN required, at least 32 chars; `--signing-secret` PLECOST_SIGNING_SECRET required, same on api and workers; `--host` PLECOST_HOST 127.0.0.1 (use 0.0.0.0 in a container); `--port` PLECOST_PORT 8000; `--max-concurrency` PLECOST_MAX_CONCURRENCY 50; `--max-timeout` PLECOST_MAX_TIMEOUT 120; `--max-rate-limit` PLECOST_MAX_RATE_LIMIT 100; `--max-response-bytes` PLECOST_MAX_RESPONSE_BYTES 16777216 (the four ceilings can only lower the built-in maximums, a value above exits 2); `--scan-timeout` PLECOST_SCAN_TIMEOUT 7200 (same on api and workers); `--idle-timeout` PLECOST_IDLE_TIMEOUT 60 (same on api and workers).
+
+`worker` options: `--redis-url`, `--signing-secret`, `--scan-timeout`, `--idle-timeout` as above; `--max-scans` PLECOST_MAX_SCANS 4 (concurrent scans); `--db-url` PLECOST_DB_URL (default the local ~/.plecost/db/plecost.db); `--allow-private-networks/--no-allow-private-networks` PLECOST_ALLOW_PRIVATE_NETWORKS default off (on disables the SSRF guard so scans reach private and loopback addresses); `--proxy` PLECOST_PROXY none; `--state-dir` PLECOST_STATE_DIR ~/.plecost/state (brute-force resume files); `--shutdown-grace` PLECOST_SHUTDOWN_GRACE 300 (seconds running scans get on SIGTERM; set terminationGracePeriodSeconds above it); `--check`. Hidden: `--heartbeat-interval` PLECOST_HEARTBEAT_INTERVAL 10, `--heartbeat-ttl` PLECOST_HEARTBEAT_TTL 30. If a request leaves `total_timeout` unset the worker uses scan-timeout minus 60 s (partial result instead of a bare timeout).
+
+Endpoints. All need `Authorization: Bearer <token>` except `/healthz`; `/docs` and `/openapi.json` need it too. Error body is always `{"detail": ...}`; 401 bad token, 503 on authenticated routes means Redis unreachable.
+
+| Method | Path | Success | Other codes |
+|---|---|---|---|
+| POST | /v1/scans | 202 `{id, status_url}` | 401, 422 (schema, a ceiling, or ScanOptions validation: nothing is queued), 503 |
+| GET | /v1/scans/{id} | 200 ScanState | 401, 404 unknown or older than 24 h, 503 |
+| GET | /v1/scans/{id}/sarif | 200 SARIF 2.1.0 (`application/sarif+json`) | 401, 404, 409 scan not done, 503 |
+| DELETE | /v1/scans/{id} | 202 ScanState | 401, 404, 503 |
+| GET | /v1/stats | 200 `{queued, running, workers, capacity}` | 401, 503 |
+| GET | /healthz | 200 `{status: "ok", redis: true}` | 503 `{status: "degraded", redis: false}` |
+
+POST /v1/scans body = the `ScanRequest` model = `ScanOptions` fields minus the operator-only ones. Excluded: `db_url`, `output`, `http_auth_header` (derived), `allow_private_networks`, `proxy`, `brute_force_wordlist`, `brute_force_resume` (the operator sets them on the worker). API-only additions: `brute_force_passwords: list[str]` (max 10,000 items, 256 chars each; the worker writes a temp file and deletes it) and `brute_force_resume_enabled: bool` (resume state kept on the worker). Unknown fields are a 422. Only `url` is required. Names, types and defaults follow the ScanOptions table above, with these bounds: `url` http/https, at most 2048 chars; `concurrency` 1-50 (default 10); `timeout` 1-120 (default 10); `rate_limit` above 0, at most 100; `max_response_bytes` 1-16777216 (default 2000000); `plugin_wordlist_size` and `theme_wordlist_size` 0-10000; `max_evidence_chars` 1-100000 (default 4000); `total_timeout` and `module_timeout` above 0; `user_agent` at most 512 chars; `module_options` is `{module: {key: "string"}}`; `credentials` is `[user, password]`. The api and the worker both build the options with ScanOptions validation, so a bad header or slug is a 422 at POST time. The live schema is GET /openapi.json (docs/openapi.json is the public copy).
+
+ScanState (GET and DELETE): `id` (UUID), `status`, `created_at`, `started_at`, `finished_at` (ISO datetimes, null until known), `progress` (null or `{current_module, modules_done: [names], per_module: {name: {current, total}}, updated_at}`), `error` (string or null), `result` (null until `done`; then the same document as `plecost scan --format json`, see docs/json-output-format.md). Poll GET until status is not `queued` or `running`.
+
+Status values: `queued` waiting for a worker; `running` (progress refreshes about every 2 s); `done` (a scan that timed out is also done, with `timed_out: true`; a blocked target is done with `blocked: true`); `failed` (`error` has the message; `worker lost or shut down` when a worker stopped and handed the scan back, a scan is never run twice); `cancelled` (DELETE before or during the run, no result); `lost` (shown as running but no progress for idle-timeout + 30 s: the worker probably died; if another worker reclaims it, it ends `failed`). DELETE: queued becomes `cancelled` at once even with no worker; running answers `running` first and `cancelled` on the next poll; finished scans keep their state. SARIF of a partial or blocked scan can be `runs: []`. Check `blocked`, `timed_out`, `errors`, `coverage` in the report: an empty `findings` list is not a clean bill.
+
+Round trip: `ID=$(curl -s -X POST http://HOST:8000/v1/scans -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"url":"https://target.example"}' | jq -r .id)`, then `curl -s -H "Authorization: Bearer $TOKEN" http://HOST:8000/v1/scans/$ID`, then `.../sarif`, `curl -X DELETE ...` to cancel.
+
+Operations: each worker holds `--max-scans` running scans plus one buffered scan, which can wait behind long scans up to `--idle-timeout` before another worker reclaims it. Kubernetes: readiness GET /healthz on the api; exec probe `plecost-server worker --check` on workers. Security: bearer token at least 32 chars; the signing secret is mandatory because queue payloads are pickles; requests (credentials, Authorization headers, WooCommerce keys) sit in Redis for 24 h, so use Redis AUTH and TLS and keep Redis private; a worker refuses private/loopback targets unless started with `--allow-private-networks`.
+
 ## Docs
 
 - README.md: overview and guides
@@ -109,6 +146,7 @@ Format `PC-<MODULE>-<NNN>`, stable and permanent (for example `PC-MCFG-001` wp-c
 - docs/modules.md: the 27 modules, webshell detectors
 - docs/cve-database.md: update-db, sources, signed index, PostgreSQL
 - docs/library.md: library use, callbacks, result fields, SSRF guard
+- docs/server.md: REST API server, workers, flags, endpoints, docker-compose, Kubernetes notes, security, license
 - docs/ci.md: GitHub Actions and GitLab examples, exit codes
 - docs/output-formats.md: terminal, JSON, JSONL, SARIF, CSV schemas
 - docs/json-output-format.md: complete JSON field reference

@@ -10,7 +10,7 @@ Black-box WordPress security scanner for auditors, pentesters, site owners and C
 [![Python 3.12 to 3.15](https://img.shields.io/badge/python-3.12%20to%203.15-blue.svg)](https://python.org)
 [![License: PolyForm Shield](https://img.shields.io/badge/License-PolyForm%20Shield%201.0-lightgrey)](https://polyformproject.org/licenses/shield/1.0.0/)
 
-[Why](#why-plecost) · [Install](#install) · [First scan](#first-scan-in-one-minute) · [Guides](#guides) · [CI](#in-ci) · [Library](#as-a-library) · [Compare](#how-it-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Try online](#try-plecost-online) · [Support](#support)
+[Why](#why-plecost) · [Install](#install) · [First scan](#first-scan-in-one-minute) · [Guides](#guides) · [CI](#in-ci) · [Library](#as-a-library) · [REST API server](#rest-api-server) · [Compare](#how-it-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Try online](#try-plecost-online) · [Support](#support)
 
 </div>
 
@@ -261,6 +261,27 @@ asyncio.run(main())
 | `plecost modules list` | List scan modules and their dependencies |
 
 The `scan` flags, grouped, and the environment variables (`PLECOST_DB_URL`, `PLECOST_HTTP_AUTH`, `GITHUB_TOKEN`, ...): [docs/usage.md](docs/usage.md#scan-options). `plecost scan --help` is always the final word.
+
+## REST API server
+
+`plecost-server` puts Plecost behind an HTTP API for programs that need to ask for scans: you POST a request, poll the scan id, then read the JSON report or a SARIF 2.1.0 document. Scans run on workers pulling from a Redis queue, so you add workers to scan more sites at once. Results are kept for 24 hours. It needs Redis 7 or newer (or Valkey).
+
+```bash
+pip install "plecost[server]"            # or: docker run --entrypoint plecost-server ghcr.io/plecost/plecost ...
+export PLECOST_REDIS_URL=redis://localhost:6379
+export PLECOST_SIGNING_SECRET=$(openssl rand -hex 32)   # same on api and workers
+export PLECOST_API_TOKEN=$(openssl rand -hex 32)        # at least 32 characters
+plecost-server api &                     # http://127.0.0.1:8000
+plecost-server worker &                  # run as many as you want
+ID=$(curl -s -X POST localhost:8000/v1/scans -H "Authorization: Bearer $PLECOST_API_TOKEN" \
+  -H "Content-Type: application/json" -d '{"url": "https://target.example"}' | jq -r .id)
+curl -s -H "Authorization: Bearer $PLECOST_API_TOKEN" localhost:8000/v1/scans/$ID | jq .status
+curl -s -H "Authorization: Bearer $PLECOST_API_TOKEN" localhost:8000/v1/scans/$ID/sarif -o plecost.sarif
+```
+
+Endpoints: `POST /v1/scans`, `GET /v1/scans/{id}`, `GET /v1/scans/{id}/sarif`, `DELETE /v1/scans/{id}` (cancel), `GET /v1/stats` and `GET /healthz` (no token). Full guide with every flag, request field, status, a docker-compose file with two workers, Kubernetes notes and security advice: [docs/server.md](docs/server.md).
+
+License note: the server has its own license ([plecost/server/LICENSE](plecost/server/LICENSE)). It is free only for an organization running it on its own infrastructure, with its own staff, to scan its own sites. A consultancy installing it at a client, or running it for its clients, needs a commercial license even if it charges nothing; for audits, use the CLI.
 
 ## How it compares
 

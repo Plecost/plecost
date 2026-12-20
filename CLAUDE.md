@@ -43,6 +43,7 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 - `plecost/database/` — SQLAlchemy async; `updater.py` (NVD full build), `incremental.py` (delta sync), `downloader.py` (from release), `store.py` (queries)
 - `plecost/database/patch_applier.py` — applies JSON patches (upserts + soft-deletes); portable SQLite/PG
 - `plecost/reporters/` — `terminal.py` (Rich), `json_reporter.py` (JSON)
+- `plecost/server/` — optional REST API + workers (`plecost-server api|worker`, extra `server`): FastAPI app, streaq queue on Redis, own license; guide in `docs/server.md`
 - `plecost/models.py` — core data types: `Finding`, `Severity`, `ScanResult`, `Plugin`, `Theme`
 
 ## Finding IDs
