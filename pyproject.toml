@@ -7,7 +7,7 @@ name = "plecost"
 version = "4.10.0"
 description = "Black-box WordPress security scanner: vulnerable plugins and themes, exposed files and signs of compromise, as a CLI and an async Python library"
 readme = "README.md"
-license = {text = "PolyForm-Shield-1.0.0"}
+license = {text = "PolyForm-Shield-1.0.0 AND LicenseRef-Plecost-Server-1.0"}
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3.12",
@@ -31,6 +31,7 @@ dependencies = [
 [project.optional-dependencies]
 fast = ["uvloop>=0.19"]
 postgres = ["asyncpg>=0.29"]
+server = ["fastapi>=0.120", "uvicorn>=0.37", "streaq>=8,<9"]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",
@@ -41,10 +42,14 @@ dev = [
     "mypy>=1.10",
     "asyncpg>=0.29",
     "jsonschema>=4",
+    "fastapi>=0.120",
+    "uvicorn>=0.37",
+    "streaq>=8,<9",
 ]
 
 [project.scripts]
 plecost = "plecost.cli:app"
+plecost-server = "plecost.server.cli:main"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -82,5 +87,5 @@ strict = true
 
 [tool.hatch.build.targets.sdist]
 # Only what a source build needs: never local worktrees, plans or benchmark data.
-include = ["/plecost", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/llms.txt", "/pyproject.toml"]
+include = ["/plecost", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/llms.txt", "/NOTICE", "/pyproject.toml"]
 exclude = ["/tests/dvwp"]  # lab fixtures include webshell samples

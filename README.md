@@ -314,6 +314,8 @@ Want to see Plecost run against your site without installing anything? Try it on
 
 ## License
 
+The code under `plecost/server/` (plecost-server) has its own license: see [plecost/server/LICENSE](plecost/server/LICENSE).
+
 Plecost is distributed under the [PolyForm Shield License 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/). The [LICENSE](LICENSE) file is the binding text; this is a plain-language summary only.
 
 **Free:**

@@ -1,0 +1,3 @@
+Plecost is distributed under the PolyForm Shield License 1.0.0 (see LICENSE).
+
+The code under plecost/server/ (plecost-server, the REST API and workers) is distributed under its own license, the Plecost Server License 1.0, found in plecost/server/LICENSE. It is not covered by the PolyForm Shield License.

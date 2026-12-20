@@ -1,0 +1,131 @@
+import subprocess
+import sys
+
+import pytest
+from typer.testing import CliRunner
+
+from plecost.server import cli
+
+TOKEN = "t" * 32
+runner = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1"})
+
+API_FLAGS = [
+    "--redis-url", "--api-token", "--signing-secret", "--host", "--port", "--max-concurrency",
+    "--max-timeout", "--max-rate-limit", "--max-response-bytes", "--scan-timeout",
+]  # fmt: skip
+WORKER_FLAGS = [
+    "--redis-url", "--signing-secret", "--max-scans", "--db-url", "--allow-private-networks",
+    "--proxy", "--state-dir", "--scan-timeout", "--shutdown-grace", "--idle-timeout", "--check",
+]  # fmt: skip
+ENV_VARS = [
+    "PLECOST_REDIS_URL", "PLECOST_API_TOKEN", "PLECOST_SIGNING_SECRET", "PLECOST_MAX_SCANS",
+    "PLECOST_DB_URL", "PLECOST_HOST", "PLECOST_PORT", "PLECOST_PROXY", "PLECOST_STATE_DIR",
+]  # fmt: skip
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.parametrize(("command", "flags"), [("api", API_FLAGS), ("worker", WORKER_FLAGS)])
+def test_help_lists_every_flag(command: str, flags: list[str]) -> None:
+    result = runner.invoke(cli.app, [command, "--help"])
+    assert result.exit_code == 0
+    for flag in flags:
+        assert flag in result.output
+
+
+def test_pure_builders() -> None:
+    settings = cli.api_settings(
+        redis_url="redis://r", api_token=TOKEN, signing_secret="s", host="h", port=1,
+        max_concurrency=2, max_timeout=3, max_rate_limit=4, max_response_bytes=5, scan_timeout=6,
+    )  # fmt: skip
+    assert (settings.port, settings.max_response_bytes, settings.scan_timeout) == (1, 5, 6)
+    with pytest.raises(ValueError, match="at least 32"):
+        cli.api_settings(
+            redis_url="r", api_token="short", signing_secret="s", host="h", port=1,
+            max_concurrency=1, max_timeout=1, max_rate_limit=1, max_response_bytes=1,
+            scan_timeout=1,
+        )  # fmt: skip
+
+
+def test_worker_flag_and_env_both_set_a_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[dict[str, object]] = []
+
+    def stop(**kwargs: object) -> cli.WorkerSettings:
+        seen.append(kwargs)
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(cli, "worker_settings", stop)
+    env = {"PLECOST_SIGNING_SECRET": "sec", "PLECOST_MAX_SCANS": "7", "PLECOST_PROXY": "http://p"}
+    runner.invoke(cli.app, ["worker", "--db-url", "sqlite:///x.db", "--max-scans", "9"], env=env)
+    got = seen[0]
+    assert got["signing_secret"] == "sec"  # from env
+    assert got["proxy"] == "http://p"  # from env
+    assert got["db_url"] == "sqlite:///x.db"  # from flag
+    assert got["max_scans"] == 9  # flag wins over env
+    runner.invoke(cli.app, ["worker"], env=env)
+    assert seen[1]["max_scans"] == 7  # env alone
+
+
+def test_api_flag_and_env_both_set_a_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, object]] = []
+
+    def stop(**kwargs: object) -> cli.ApiSettings:
+        seen.append(kwargs)
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(cli, "api_settings", stop)
+    env = {"PLECOST_API_TOKEN": TOKEN, "PLECOST_PORT": "9001"}
+    runner.invoke(cli.app, ["api", "--host", "0.0.0.0", "--redis-url", "redis://x"], env=env)
+    assert seen[0]["api_token"] == TOKEN  # env
+    assert seen[0]["port"] == 9001  # env
+    assert seen[0]["host"] == "0.0.0.0"  # flag
+    assert seen[0]["redis_url"] == "redis://x"  # flag
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--signing-secret", "s"],  # no token
+        ["--signing-secret", "s", "--api-token", "short"],
+        ["--api-token", TOKEN],  # no signing secret
+    ],
+)
+def test_api_refuses_bad_secrets(args: list[str]) -> None:
+    result = runner.invoke(cli.app, ["api", *args])
+    assert result.exit_code == 2
+    assert "error:" in result.output
+
+
+def test_worker_refuses_missing_signing_secret() -> None:
+    result = runner.invoke(cli.app, ["worker"])
+    assert result.exit_code == 2
+
+
+def test_main_without_extra_exits_2_with_exact_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "streaq", None)  # makes `import streaq` raise ImportError
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert capsys.readouterr().err == (
+        'plecost was installed without the server feature: pip install "plecost[server]"\n'
+    )
+
+
+def test_import_plecost_loads_no_server_deps() -> None:
+    code = (
+        "import sys, plecost;"
+        "bad = [m for m in ('pydantic', 'fastapi', 'streaq') if m in sys.modules];"
+        "print(bad); sys.exit(1 if bad else 0)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
