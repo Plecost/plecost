@@ -10,7 +10,7 @@ Black-box WordPress security scanner: a CLI and an async Python library that fin
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://python.org)
 [![License: PolyForm Shield](https://img.shields.io/badge/License-PolyForm%20Shield%201.0-lightgrey)](https://polyformproject.org/licenses/shield/1.0.0/)
 
-[Install](#install) · [First run](#first-run) · [CI](#run-it-in-ci) · [Modules](#scan-modules) · [CVE database](#cve-database) · [Library](#use-it-as-a-library) · [Compare](#how-plecost-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Support](#support)
+[Install](#install) · [First run](#first-run) · [CI](#run-it-in-ci) · [Modules](#scan-modules) · [CVE database](#cve-database) · [Library](#use-it-as-a-library) · [Compare](#how-plecost-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Try online](#try-plecost-online) · [Support](#support)
 
 </div>
 
@@ -431,26 +431,16 @@ A local vulnerable WordPress for functional tests lives in `tests/dvwp`; `PLECOS
 
 Need help securing your WordPress sites, or bringing Plecost into your security process? Consulting and professional support: [LinkedIn](https://www.linkedin.com/in/garciagarciadaniel/)
 
-## Who's Using Plecost in Production
+## Try Plecost online
 
-Plecost runs inside commercial products, under a commercial license:
+Want to see Plecost run against your site without installing anything? Try it online at [Astrópalo](https://astropalo.com/), which runs Plecost as part of its WordPress security and web compliance monitoring.
 
-<table>
-  <tr>
-    <td align="center" width="260">
-      <a href="https://astropalo.com/">
-          <img src="https://raw.githubusercontent.com/Plecost/plecost/main/docs/assets/astropalo-logo.png" alt="Astrópalo" width="200">
-      </a>
-      <br>
-      <sub>Cybersecurity and continuous web compliance<br>monitoring (ENS, LSSI, GDPR, accessibility)</sub>
-    </td>
-  </tr>
-</table>
+<a href="https://astropalo.com/"><img src="https://raw.githubusercontent.com/Plecost/plecost/main/docs/assets/astropalo-logo.png" alt="Astrópalo" width="200"></a>
 
-Companies running Plecost in production are listed here at their own request. Publishing your security stack is a disclosure decision, and many organizations prefer not to make it — so this list is shorter than reality by design.
+## Contributors
 
-Running Plecost in production and want your logo here? **daniel@danielalfocea.com**
-
+- Daniel Alfocea: author and maintainer.
+- Fran: collaborator (ffranz@mrlooquer.com).
 
 ## License
 
@@ -469,11 +459,3 @@ Plecost is distributed under the [PolyForm Shield License 1.0.0](https://polyfor
 - using the plecost-db vulnerability data (the published release files: `index.json`, `full.json`, patches) to feed another scanner, API, feed or database.
 
 For commercial licensing: **daniel@danielalfocea.com**
-
-### Commercial Licensees
-
-Organizations currently holding a commercial license for Plecost:
-
-| Organization | Product |
-|---|---|
-| [Astrópalo](https://astropalo.com/) | Cybersecurity and web compliance monitoring (ENS, LSSI, GDPR, accessibility) |
