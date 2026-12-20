@@ -120,8 +120,8 @@ Notes on this file:
 
 - `--host 0.0.0.0` is needed inside a container: the default bind address is `127.0.0.1`, which a published port cannot reach.
 - The `update-db` service is the cron job: it refreshes the CVE database once a day into the shared volume. It uses the default SQLite file. For a larger setup point `PLECOST_DB_URL` on every service at a PostgreSQL database instead (the image includes the driver).
-- The first run needs a CVE database: either wait for the first `update-db` or run `docker compose run --rm update-db plecost update-db` once. A scan without a database still runs, but has no CVE findings (`cve_status` is `unavailable` or `empty` in the report).
-- By default workers refuse private and loopback addresses (SSRF guard). To scan a site on your internal network, see [Security](#security).
+- The first run needs a CVE database: either wait for the first `update-db` or run `docker compose run --rm update-db "plecost update-db"` once (the service entrypoint is `/bin/sh -c`, so the command must be one quoted string). A scan without a database still runs, but has no CVE findings (`cve_status` is `unavailable` or `empty` in the report).
+- By default workers refuse private and loopback addresses (SSRF guard). To scan a site on your internal network, add `PLECOST_ALLOW_PRIVATE_NETWORKS: "true"` to the `environment` of the workers that should reach it (and read [Security](#security) first). A blocked target ends as `done` with an error of kind `blocked` in the report.
 
 ## Command reference
 
@@ -153,8 +153,8 @@ A ceiling outside 1 to the built-in maximum makes the API exit with code 2.
 | `--signing-secret` | `PLECOST_SIGNING_SECRET` | none (required) | Same secret as the API. |
 | `--max-scans` | `PLECOST_MAX_SCANS` | `4` | Scans this worker runs at the same time (at least 1). |
 | `--db-url` | `PLECOST_DB_URL` | none (the local file `~/.plecost/db/plecost.db`) | CVE database URL (SQLite or PostgreSQL). |
-| `--allow-private-networks` / `--no-allow-private-networks` | `PLECOST_ALLOW_PRIVATE_NETWORKS` | `--no-allow-private-networks` | Let scans reach private and loopback addresses. This disables the SSRF guard. |
-| `--proxy` | `PLECOST_PROXY` | none | Outbound proxy used by every scan on this worker. |
+| `--allow-private-networks` / `--no-allow-private-networks` | `PLECOST_ALLOW_PRIVATE_NETWORKS` | `--no-allow-private-networks` | Let scans reach private and loopback addresses. This disables the SSRF guard. Without it, the guard is advisory when a proxy is in use (see Security). |
+| `--proxy` | `PLECOST_PROXY` | none | Outbound proxy used by every scan on this worker. A proxy makes the SSRF guard advisory (see Security). |
 | `--state-dir` | `PLECOST_STATE_DIR` | `~/.plecost/state` | Directory for brute-force resume files. |
 | `--scan-timeout` | `PLECOST_SCAN_TIMEOUT` | `7200` | Maximum seconds per scan. |
 | `--shutdown-grace` | `PLECOST_SHUTDOWN_GRACE` | `300` | Seconds running scans get to finish when the worker is told to stop. |
@@ -347,6 +347,7 @@ Check the report itself, not only the status: an empty `findings` list is not pr
 - **Signing secret.** Queue payloads are Python pickles signed with `--signing-secret`. Without the secret anyone who can write to Redis could run code on your workers, so the secret is mandatory and must be the same on the API and all workers. Treat it like a password and keep Redis private anyway.
 - **Redis.** Requests are stored in Redis until their 24-hour retention ends, and they can hold secrets: WordPress `credentials`, an `Authorization` header in `headers`, WooCommerce keys in `module_options`. Reports are stored there too. Enable Redis AUTH (`redis://:PASSWORD@host:6379`), use TLS (`rediss://`), and do not expose Redis to the network beyond the API and the workers.
 - **Operator-only settings.** These live on the worker, never in a request: `--allow-private-networks` (without it a scan cannot reach private, loopback or link-local addresses, so a client cannot use the server to probe your internal network), `--proxy`, the brute-force password file (clients send inline `brute_force_passwords`) and the resume file location (`--state-dir`). Turn on `--allow-private-networks` only on a worker that should scan internal sites, and then only trusted clients should hold the token.
+- **SSRF guard and proxies.** With a proxy the worker does not connect to the target itself: the proxy resolves and connects, so Plecost can only do an advisory DNS check and the proxy must enforce your egress policy (block private, loopback and link-local destinations). This applies to `--proxy` and also to `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` in the worker's environment, which Kubernetes pods often inherit from the cluster or node configuration. The worker logs one WARNING at startup (`SSRF protection is advisory: a proxy is in use, so the proxy must block private and internal destinations`) and `plecost-server worker --check` prints the same line, exit code unchanged. It stays silent when `--allow-private-networks` is on, because the guard is then off anyway.
 - **Ceilings.** `--max-concurrency`, `--max-timeout`, `--max-rate-limit` and `--max-response-bytes` can only lower the built-in maximums (50, 120, 100, 16 MiB). They cannot raise them. A request above a ceiling is a 422.
 - **Authorization.** One token means one level of trust: whoever has it can scan any URL the workers can reach. Plecost sends real requests to the target. Only scan sites you are authorized to test.
 

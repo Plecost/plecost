@@ -117,6 +117,20 @@ def worker_settings(
     )
 
 
+PROXY_WARNING = (
+    "SSRF protection is advisory: a proxy is in use, so the proxy must block private and internal destinations"
+)
+
+
+def _proxy_warning(settings: WorkerSettings) -> str | None:
+    """PROXY_WARNING when the SSRF guard is on but a proxy (flag or HTTP_PROXY/HTTPS_PROXY/ALL_PROXY env) turns it advisory."""
+    from plecost.engine.http_client import _env_proxy_set
+
+    if settings.allow_private_networks or not (settings.proxy or _env_proxy_set()):
+        return None
+    return PROXY_WARNING
+
+
 def _fail(message: str) -> typer.Exit:
     typer.echo(f"error: {message}", err=True)
     return typer.Exit(2)
@@ -305,6 +319,12 @@ def worker(
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     server, _ = build_worker(settings)
+    warning = _proxy_warning(settings)
+    if warning is not None:
+        if check:
+            typer.echo(f"warning: {warning}")
+        else:
+            logging.getLogger(__name__).warning(warning)
     if check:
         try:
             asyncio.run(_ping(settings.redis_url))
