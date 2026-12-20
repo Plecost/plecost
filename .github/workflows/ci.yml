@@ -34,3 +34,5 @@ jobs:
       - run: ruff check plecost/ tools/
       - run: make typecheck PYTHON=python
       - run: pytest tests/unit tests/integration tests/contract tests/property tests/server -v --cov=plecost --cov-report=term-missing --cov-fail-under=75
+      - run: make server-cov PYTHON=python
+        if: matrix.python-version == '3.13'

@@ -13,7 +13,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
-from streaq.task import StreaqError, Task, TaskStatus
+from streaq import StreaqError
+from streaq.task import Task, TaskStatus
 
 from plecost.server import progress
 from plecost.server.settings import WorkerSettings
@@ -59,7 +60,7 @@ async def _until(cond: Callable[[], Awaitable[bool]], timeout: float, what: str)
         await asyncio.sleep(0.2)
 
 
-async def _running(task: Task[str]) -> bool:
+async def _running(task: Task[..., str]) -> bool:
     return await task.status() == TaskStatus.RUNNING
 
 

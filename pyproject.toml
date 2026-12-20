@@ -37,6 +37,7 @@ dev = [
     "pytest-asyncio>=0.23",
     "respx>=0.21",
     "hypothesis>=6",
+    "coverage>=7.10",
     "pytest-cov>=5",
     "ruff==0.17.8",
     "mypy>=1.10",
@@ -89,3 +90,15 @@ strict = true
 # Only what a source build needs: never local worktrees, plans or benchmark data.
 include = ["/plecost", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/llms.txt", "/NOTICE", "/pyproject.toml"]
 exclude = ["/tests/dvwp"]  # lab fixtures include webshell samples
+
+[tool.coverage.run]
+branch = true
+parallel = true
+patch = ["subprocess"]  # the real api/worker processes of tests/server count
+sigterm = true
+# Directory, not a dotted package: coverage imports dotted source packages at start and drops them from
+# sys.modules, which re-imports the SQLAlchemy 2.1 Cython modules and breaks them in the real subprocesses.
+source_dirs = ["plecost/server"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:"]
