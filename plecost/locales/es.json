@@ -40,6 +40,11 @@
       "username": "Usuario",
       "source": "Fuente"
     },
+    "compact": {
+      "cves": "CVEs: {count}",
+      "fixed_in": "corregido en {version}",
+      "footer": "Detalle completo: plecost explain <ID>, -v o --format json"
+    },
     "field": {
       "description": "Descripción",
       "evidence": "Evidencia",

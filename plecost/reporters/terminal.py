@@ -8,6 +8,7 @@ from rich.live import Live
 from rich.markup import escape as markup_escape
 from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
 from plecost.i18n import t
 from plecost.models import Finding, ScanResult, Severity
@@ -34,11 +35,17 @@ _SEVERITY_ORDER = {
 }
 
 
+_COMPACT_MAX_WIDTH = 100
+
+
 class TerminalReporter:
-    def __init__(self, result: ScanResult, console: Console | None = None, quiet: bool = False) -> None:
+    def __init__(
+        self, result: ScanResult, console: Console | None = None, quiet: bool = False, verbose: bool = False
+    ) -> None:
         self._result = result
         self._console = console or Console()
         self._quiet = quiet
+        self._verbose = verbose
 
     def print(self) -> None:
         r = self._result
@@ -73,6 +80,10 @@ class TerminalReporter:
 
         if not r.findings:
             self._console.print(f"[green]{t('reporter.panel.no_findings')}[/green]")
+            return
+
+        if not self._verbose:
+            self._print_compact()
             return
 
         # Findings table
@@ -172,6 +183,79 @@ class TerminalReporter:
                 users_table.add_row(u.username, u.source)
             self._console.print(users_table)
 
+
+    def _print_compact(self) -> None:
+        """Default layout: inventory tables, then one line per finding (CVEs grouped by component)."""
+        r = self._result
+        if r.plugins:
+            table = Table(title=t("reporter.table.detected_plugins"))
+            table.add_column(t("reporter.column.slug"))
+            table.add_column(t("reporter.column.version"))
+            table.add_column(t("reporter.column.known_cves"), justify="right")
+            for p in r.plugins:
+                table.add_row(p.slug, p.version or t("reporter.panel.unknown"), str(p.vuln_count))
+            self._console.print(table)
+        if r.themes:
+            table = Table(title=t("reporter.table.detected_themes"))
+            table.add_column(t("reporter.column.slug"))
+            table.add_column(t("reporter.column.version"))
+            for th in r.themes:
+                table.add_row(th.slug, th.version or t("reporter.panel.unknown"))
+            self._console.print(table)
+        if r.users:
+            table = Table(title=t("reporter.table.detected_users"))
+            table.add_column(t("reporter.column.username"))
+            table.add_column(t("reporter.column.source"))
+            for u in r.users:
+                table.add_row(u.username, u.source)
+            self._console.print(table)
+
+        findings = [
+            f for f in sorted(r.findings, key=lambda f: list(Severity).index(f.severity))
+            if not (self._quiet and f.severity not in (Severity.CRITICAL, Severity.HIGH))
+        ]
+        width = min(self._console.width, _COMPACT_MAX_WIDTH)
+        others = [f for f in findings if not f.component]
+        if others:
+            self._console.print(Text(t("reporter.table.findings"), style="bold"))
+            for f in others:
+                self._print_line(f.id, f.severity, [], f.title, width)
+
+        groups: dict[str, list[Finding]] = {}
+        for f in findings:
+            if f.component:
+                groups.setdefault(f.component, []).append(f)
+        # findings are severity-sorted, so each group's first item is its worst
+        for comp, items in sorted(groups.items(), key=lambda kv: (list(Severity).index(kv[1][0].severity), -len(kv[1]))):
+            version = next((f.installed_version for f in items if f.installed_version), None)
+            head = f"{comp} {version}" if version else comp
+            self._console.print(Text(f"{head} - {t('reporter.compact.cves', count=len(items))}", style="bold"))
+            for f in items:
+                extra = []
+                if f.fixed_version:
+                    extra.append(t("reporter.compact.fixed_in", version=f.fixed_version))
+                if f.kev:
+                    extra.append("KEV")
+                if f.has_exploit:
+                    extra.append("EXPLOIT")
+                cvss = f.cvss if f.cvss is not None else f.cvss_score
+                self._print_line(f.cve_id or f.id.removeprefix("PC-CVE-"), f.severity, [f"CVSS {cvss:.1f}"] if cvss is not None else [], f.title, width, extra)
+        self._console.print(Text(t("reporter.compact.footer"), style="dim"))
+
+    def _print_line(
+        self, ident: str, sev: Severity, pre: list[str], title: str, width: int, post: list[str] | None = None
+    ) -> None:
+        """One finding on one line, title truncated so the line never exceeds `width`."""
+        head = "  ".join([f"  {ident:<16}", f"{sev.value:<8}", *pre])
+        tail = "  ".join(post or [])
+        room = width - len(head) - len(tail) - (4 if tail else 2)
+        if len(title) > room:
+            title = title[: max(room - 3, 0)] + "..."
+        line = Text(head, style=_SEVERITY_COLORS.get(sev, "white"))
+        line.append(f"  {title}")
+        if tail:
+            line.append(f"  {tail}", style="dim")
+        self._console.print(line, soft_wrap=True)
 
     def _print_finding_detail(self, finding: Finding) -> None:
         color = _SEVERITY_COLORS.get(finding.severity, "white")

@@ -334,7 +334,7 @@ def scan(
         results.append(result)
 
         if not doc_on_stdout:
-            TerminalReporter(result, console=out, quiet=quiet).print()
+            TerminalReporter(result, console=out, quiet=quiet, verbose=verbose).print()
             if verbose and result.requests_by_module:
                 counts = sorted(result.requests_by_module.items(), key=lambda kv: -kv[1])
                 out.print(f"[dim]Requests: {sum(result.requests_by_module.values())} total ("
