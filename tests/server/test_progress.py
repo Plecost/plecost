@@ -66,7 +66,8 @@ async def test_callbacks_only_touch_memory(redis_url: str) -> None:
         assert redis.sets == base  # no await in between: callbacks cannot have written
         await asyncio.sleep(0.5)
         await w.stop(NOW)
-        assert redis.sets - base <= 5  # a couple of ticks plus the final flush, never 5000
+        # at least the final flush (proves the counter sees real SETs), never 5000
+        assert 1 <= redis.sets - base <= 5
 
 
 async def test_round_trip_created_progress_finished(redis_url: str) -> None:
