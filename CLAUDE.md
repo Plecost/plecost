@@ -24,7 +24,7 @@ python3 -m mypy plecost/ --ignore-missing-imports
 ## Quick Scan Examples
 ```bash
 plecost scan https://target.com -v             # fast mode (default): top 250 plugins, top 50 themes
-plecost scan https://target.com --deep -v      # full wordlist scan (4750+ plugins, 900+ themes)
+plecost scan https://target.com --deep -v      # full wordlist scan (about 5,000 plugins, 1,000 themes)
 plecost scan https://target.com --force        # scan even if WordPress not detected
 plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 ```
@@ -47,7 +47,7 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 ## Finding IDs
 - Permanent format: `PC-{MODULE}-{NNN}` (e.g. `PC-MCFG-001`, `PC-CVE-CVE-2023-28121`)
 - Associated remediation ID: `REM-{MODULE}-{NNN}`
-- Full registry of 135 IDs in `plecost/catalog.py` (`get_catalog()`) → `plecost explain <ID>`
+- Full registry of 136 IDs in `plecost/catalog.py` (`get_catalog()`) → `plecost explain <ID>`
 
 ## Public API
 - `plecost.__all__` has 9 names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog` (contract-tested)
@@ -60,12 +60,12 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 ```
 
 ## Python Environment
-- Always use `.venv/bin/python -m pytest` — system `python3` is 3.10 and the project needs >=3.12 (CI matrix 3.12-3.15)
+- Always use `.venv/bin/python -m pytest` — system `python3` is 3.10 and the project needs >=3.12 (CI matrix 3.12-3.15; `pytest tests/unit tests/contract` verified green on 3.12, 3.13, 3.14 and 3.15 on 2026-12-20; 3.11 is not supported: `requires-python >=3.12`, mypy and ruff target 3.12)
 - Strict typing: `make typecheck PYTHON=.venv/bin/python` (one `mypy --strict` run over the whole `plecost/` package and `tools/`; zero type: ignore, no overrides)
 - PostgreSQL tests run only with `PLECOST_TEST_PG_URL` (throwaway DB, tables are dropped); test through PgBouncer transaction mode
 - Pyright reports false positives everywhere (unused imports, undefined variables in local imports, unused params in test mocks) — ignore them, ruff is the authoritative linter
 - `python3 -m plecost` works via `plecost/__main__.py` → `plecost.cli:app`
-- `tests/unit/test_i18n.py::test_t_returns_spanish_string` has a pre-existing failure — not a regression, ignore it when checking suite results
+- `tests/unit` and `tests/contract` pass in full (942 tests on 2026-12-20); a failure there is a regression
 
 ## Scanner Extensibility (Callbacks)
 - `Scanner(opts, on_module_start, on_module_done, on_finding, on_module_progress)` — optional callbacks for real-time progress
@@ -142,7 +142,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 
 ## Scan Modes (Fast vs Deep)
 - `ScanOptions.deep = False` by default — queries top 250 plugins + top 50 themes ordered by `active_installs DESC`
-- `ScanOptions.deep = True` (CLI: `--deep`) — full wordlist (4750+ plugins, 900+ themes)
+- `ScanOptions.deep = True` (CLI: `--deep`) — full wordlist (about 5,000 plugins, 1,000 themes)
 - `CVEStore.get_plugins_wordlist(top_n)` / `get_themes_wordlist(top_n)` accept optional limit
 - `ThemesWordlist` has `active_installs` column; existing DBs get it via `_apply_sqlite_migrations()` in `update-db`
 - Webshells module also respects `deep`: fast=147 paths, deep=294 paths, extended (`--module-option webshells:wordlist=extended`)=523 paths

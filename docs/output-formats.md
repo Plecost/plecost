@@ -9,6 +9,18 @@ Common behaviour:
 - The exit code does not depend on the format (see [ci.md](ci.md#exit-codes)).
 - Finding IDs (`PC-<MODULE>-<NNN>`) and field names are stable; text is translated with `--lang`.
 
+## Terminal (`--format terminal`, the default)
+
+Three levels, same data:
+
+| Flag | Output |
+|------|--------|
+| (none) | Compact: header panel, severity summary, detected plugins and themes, then one line per finding (`ID`, severity, title). CVEs are grouped per component, one line each, with `fixed in <version>` when known. The footer says: `Full details: plecost explain <ID>, -v, or --format json` |
+| `--quiet` | Compact, only HIGH and CRITICAL findings |
+| `-v` | Live module progress during the scan, then the full detail of every finding, and `requests_by_module` |
+
+With `-o FILE` the terminal report is also saved as JSON (see below). Whatever the level, the JSON, JSONL, SARIF and CSV documents are never filtered.
+
 ## JSON (`--format json`)
 
 One target gives one object, several targets give an array of objects. The authoritative field-by-field reference is [json-output-format.md](json-output-format.md); this is the shape.
@@ -35,7 +47,7 @@ One target gives one object, several targets give an array of objects. The autho
 | `errors` | array | `module`, `target`, `error`, `kind` (`network`, `timeout`, `exception`, `blocked`, `out_of_scope`) |
 | `coverage` | object | Per module: `status` (`completed`, `failed`, `timed_out`, `skipped`), `checked`, `failed` |
 | `timed_out` | boolean | `--max-duration` cut the scan; the result is partial |
-| `requests_by_module` | object | Requests sent to the target per module name (`pre-flight`, `plugins`, ...; `core` = outside any module); the values sum to the scan's total |
+| `requests_by_module` | object | Requests sent to the target per module name (`plugins`, ...; `core` = outside any module, including the pre-flight probe); the values sum to the scan's total |
 | `findings_by_category` | object | Same finding objects grouped by `category` (added by the reporter) |
 
 A finding:
@@ -86,7 +98,7 @@ Sample (trimmed):
   "coverage": {"fingerprint": {"status": "completed", "checked": 0, "failed": 0},
                "waf": {"status": "skipped", "checked": 0, "failed": 0}},
   "timed_out": false,
-  "requests_by_module": {"pre-flight": 1, "fingerprint": 4, "plugins": 12},
+  "requests_by_module": {"core": 2, "fingerprint": 1, "misconfigs": 21},
   "findings_by_category": {"credentials_exposed": ["..."], "version_disclosure": ["..."]}
 }
 ```
