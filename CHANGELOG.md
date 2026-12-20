@@ -1,3 +1,16 @@
+## [4.12.0] — 2026-12-21
+
+### Added
+- **`DELETE /v1/scans/{id}/result`** (plecost-server): purge a finished scan's stored result and its progress keys from Redis once you have saved it. 204, 404 if unknown or already purged, 409 while queued or running.
+- **`--result-ttl` / `PLECOST_RESULT_TTL`** on the api and the workers: how long results stay in Redis (default 86400 s, 60 s to 7 days).
+
+### Changed
+- Scan results are stored zlib-compressed in Redis (several times smaller); results written by 4.11 workers are still read.
+- `docs/server.md`: Redis must not use an eviction policy such as `allkeys-lru` (it can evict queue keys and lose scans); use `noeviction` or a dedicated Redis.
+
+### Fixed
+- A PostgreSQL CVE database URL without asyncpg installed now says `pip install "plecost[postgres]"` instead of a bare `ModuleNotFoundError`.
+
 ## [4.11.1] — 2026-12-20
 
 ### Changed
