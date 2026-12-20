@@ -107,16 +107,16 @@ docker compose run --rm wpcli wp plugin install <slug> --version=<version> --act
 
 ## Webshell Detection Fixtures
 
-Harmless PHP files placed at known webshell paths to exercise each detector in the engine. They have no actual code execution capability.
+Fixtures placed at known webshell paths. All but `cache.php` are harmless (no code execution). `cache.php` is a deliberately vulnerable China Chopper-style backdoor (evals `$_POST['password']`, only when requested directly): local lab only. Verified results of a scan against the lab (fast = default, deep = `--deep`):
 
-| Path | Detector | Finding | Fingerprint family |
-|---|---|---|---|
-| `/wp-content/uploads/shell.php` | KnownPathsDetector | PC-WSH-001 | — (path match only) |
-| `/wp-content/uploads/c99.php` | ResponseFingerprintDetector | PC-WSH-200 | `c99shell` |
-| `/wp-content/uploads/wso.php` | ResponseFingerprintDetector | PC-WSH-200 | `wso_filesman` |
-| `/wp-content/uploads/1.php` | ResponseFingerprintDetector | PC-WSH-200 | `china_chopper` (empty body) |
-| `/wp-content/uploads/{year}/04/image.php` | UploadsPhpDetector | PC-WSH-100 | — (PHP in uploads dated subdir) |
-| `/wp-content/mu-plugins/cache.php` | MuPluginsDetector | PC-WSH-150 | — (mu-plugins backdoor) |
+| Path | Finding (fast) | Finding (deep) |
+|---|---|---|
+| `/wp-content/uploads/shell.php` | PC-WSH-100 | PC-WSH-100 |
+| `/wp-content/uploads/c99.php` | PC-WSH-100 | PC-WSH-100 |
+| `/wp-content/uploads/wso.php` | PC-WSH-100 | PC-WSH-100 |
+| `/wp-content/uploads/1.php` | PC-WSH-100 | PC-WSH-100 |
+| `/wp-content/uploads/{year}/04/image.php` | PC-WSH-100 | PC-WSH-100 |
+| `/wp-content/mu-plugins/cache.php` | none | PC-WSH-150 (POST probe confirmed) |
 
 The uploads `.htaccess` is intentionally overridden to allow PHP execution in this environment. In a production WordPress site the `.htaccess` blocks PHP in uploads — that is the correct hardening.
 
