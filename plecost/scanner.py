@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from plecost.database.store import CVEStore
 
-from plecost.exceptions import DatabaseNotFoundError
 from plecost.engine.context import ScanContext
 from plecost.engine.http_client import BlockedDestinationError, OutOfScopeError, PlecostHTTPClient
 from plecost.engine.scheduler import Scheduler
+from plecost.exceptions import DatabaseNotFoundError
 from plecost.models import Finding, ScanOptions, ScanResult, ScanSummary, Severity
 from plecost.modules.auth import AuthModule
 from plecost.modules.backups import BackupsModule
@@ -37,6 +37,7 @@ from plecost.modules.misconfigs import MisconfigsModule
 from plecost.modules.plugins import PluginsModule
 from plecost.modules.rest_api import RESTAPIModule
 from plecost.modules.ssl_tls import SSLTLSModule
+from plecost.modules.supply_chain import SupplyChainModule
 from plecost.modules.themes import ThemesModule
 from plecost.modules.timthumb import TimThumbModule
 from plecost.modules.users import UsersModule
@@ -45,9 +46,7 @@ from plecost.modules.webshells import WebshellsModule
 from plecost.modules.woocommerce import WooCommerceModule
 from plecost.modules.wp_ecommerce import WPECommerceModule
 from plecost.modules.wp_hardening import WPHardeningModule
-from plecost.modules.supply_chain import SupplyChainModule
 from plecost.modules.xmlrpc import XMLRPCModule
-
 
 _URL_CREDS_RE = re.compile(r"(://[^:/@\s]*:)[^@\s]*@")
 

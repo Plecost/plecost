@@ -105,9 +105,9 @@ async def popular_plugins(client: httpx.AsyncClient, top: int) -> list[tuple[str
             if not isinstance(p, dict):
                 continue
             slug, ver, link = p.get("slug"), p.get("version"), p.get("download_link")
-            if isinstance(slug, str) and isinstance(ver, str) and isinstance(link, str):
-                if urlparse(link).hostname == DOWNLOAD_HOST and urlparse(link).scheme == "https":
-                    out.append((slug, ver, link))
+            if (isinstance(slug, str) and isinstance(ver, str) and isinstance(link, str)
+                    and urlparse(link).hostname == DOWNLOAD_HOST and urlparse(link).scheme == "https"):
+                out.append((slug, ver, link))
         page += 1
     return out[:top]
 

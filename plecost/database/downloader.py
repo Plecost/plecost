@@ -69,8 +69,7 @@ def _is_allowed_url(url: str) -> bool:
     host = parsed.hostname or ""
     return parsed.scheme == "https" and (
         host in _GITHUB_HOSTNAMES
-        or host.endswith(_GITHUB_DOMAIN_SUFFIX)
-        or host.endswith(_GITHUB_CONTENT_SUFFIX)
+        or host.endswith((_GITHUB_DOMAIN_SUFFIX, _GITHUB_CONTENT_SUFFIX))
     )
 
 

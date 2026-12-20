@@ -5,11 +5,10 @@ import logging
 from dataclasses import dataclass, field
 
 from packaging.version import InvalidVersion, Version
-from sqlalchemy import desc, inspect, select
+from sqlalchemy import Connection, Select, desc, inspect, select
 from sqlalchemy.exc import OperationalError, ProgrammingError
-from sqlalchemy.orm import defer
-from sqlalchemy import Connection, Select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import defer
 
 from plecost.database.models import (
     DbMetadata,

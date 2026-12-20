@@ -7,7 +7,6 @@ from plecost.engine.context import ScanContext
 from plecost.engine.http_client import PlecostHTTPClient, current_module
 from plecost.modules.base import ScanModule
 
-
 # Modules that only read the home page / headers (or no network at all).
 # Everything else sends probes to extra paths and is skipped when passive_only=True.
 PASSIVE_MODULES = frozenset({

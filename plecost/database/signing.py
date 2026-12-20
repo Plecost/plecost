@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from plecost.exceptions import IndexSignatureError
 
-__all__ = ["IndexSignatureError", "SIGNATURE_DOMAIN", "TRUSTED_INDEX_KEYS", "key_id", "verify_index_signature"]
+__all__ = ["SIGNATURE_DOMAIN", "TRUSTED_INDEX_KEYS", "IndexSignatureError", "key_id", "verify_index_signature"]
 
 # key_id -> raw 32-byte ed25519 public key. Rotation: ship old + new, later drop the old one.
 TRUSTED_INDEX_KEYS: Final[Mapping[str, bytes]] = {

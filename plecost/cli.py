@@ -5,23 +5,20 @@ import base64
 import sys
 from enum import Enum
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, Any
 
 import typer
 from rich.console import Console
 
+from plecost.catalog import _FINDINGS_REGISTRY, _finding_key
 from plecost.database.update import (  # noqa: F401  (re-exported for tests)
     _apply_sqlite_migrations,
     _clean_low_confidence_records,
     _sync_active_installs,
     _sync_cisa_kev,
 )
-from plecost.catalog import _FINDINGS_REGISTRY, _finding_key
 from plecost.i18n import set_language, t
 from plecost.models import SLUG_RE, ScanOptions, ScanResult, validate_headers
-
-if TYPE_CHECKING:
-    pass
 
 app = typer.Typer(name="plecost", help="The best black-box WordPress security scanner.")
 console = Console()

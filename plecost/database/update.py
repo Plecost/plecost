@@ -16,8 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
-from sqlalchemy import delete, func, insert, select, update
-from sqlalchemy import CursorResult, Result
+from sqlalchemy import CursorResult, Result, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from plecost.database.downloader import (
@@ -28,7 +27,6 @@ from plecost.database.downloader import (
     fetch_wp_latest_version,
     refetch_retrying,
 )
-from plecost.models import SLUG_RE
 from plecost.database.engine import make_engine, make_session_factory
 from plecost.database.local_patches import apply_local_corrections
 from plecost.database.models import (
@@ -42,9 +40,15 @@ from plecost.database.models import (
 from plecost.database.patch_applier import apply_patch, get_last_patch_date
 from plecost.database.patch_types import Patch, PatchIndex
 from plecost.exceptions import DatabaseLockedError, DatabaseUpdateError
+from plecost.models import SLUG_RE
 
 if TYPE_CHECKING:
-    from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
+    from sqlalchemy.ext.asyncio import (
+        AsyncConnection,
+        AsyncEngine,
+        AsyncSession,
+        async_sessionmaker,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +248,7 @@ async def _fetch_wordlist(
     session_factory: async_sessionmaker[AsyncSession],
     api_url_template: str,
     items_key: str,
-    model: type[PluginsWordlist] | type[ThemesWordlist],
+    model: type[PluginsWordlist | ThemesWordlist],
     max_pages: int,
 ) -> int:
     """Page through the popular list of wordpress.org and upsert slug/active_installs/version. Returns rows stored."""
@@ -392,13 +396,15 @@ async def _download_capped(url: str, max_bytes: int) -> bytes:
     """GET url (following redirects) and abort as soon as the body exceeds max_bytes."""
     buf = bytearray()
     # identity: aiter_raw() skips httpx's decoding, so a gzip-compressed wordpress.org page would arrive undecodable
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"Accept-Encoding": "identity"}) as client:
-        async with client.stream("GET", url) as resp:
-            resp.raise_for_status()
-            async for chunk in resp.aiter_raw():
-                buf += chunk
-                if len(buf) > max_bytes:
-                    raise ValueError(f"download exceeds {max_bytes} bytes")
+    async with (
+        httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"Accept-Encoding": "identity"}) as client,
+        client.stream("GET", url) as resp,
+    ):
+        resp.raise_for_status()
+        async for chunk in resp.aiter_raw():
+            buf += chunk
+            if len(buf) > max_bytes:
+                raise ValueError(f"download exceeds {max_bytes} bytes")
     return bytes(buf)
 
 

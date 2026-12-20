@@ -7,10 +7,10 @@ import re
 import socket
 import urllib.request
 import zlib
-from contextvars import ContextVar
-from urllib.parse import urlsplit
 from collections.abc import Iterable
+from contextvars import ContextVar
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpcore
 import httpx
@@ -155,7 +155,7 @@ def _is_ip(host: str) -> bool:
 # server_tokens on answers its own 403s with `nginx/<version>`, so those do not match; Apache's page does not either.
 # shortcut: an origin with server_tokens off has the identical page; learn_origin_403() excludes it when the
 # baseline path answers 403, otherwise such origins may be over-counted.
-_WAF_BLOCK_RE = re.compile(rb"<center>\s*nginx\s*</center>|mod_?security|request blocked|access denied|blocked by", re.I)
+_WAF_BLOCK_RE = re.compile(rb"<center>\s*nginx\s*</center>|mod_?security|request blocked|access denied|blocked by", re.IGNORECASE)
 
 
 class PlecostHTTPClient:

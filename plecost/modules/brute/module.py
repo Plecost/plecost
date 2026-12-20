@@ -24,6 +24,7 @@ from plecost.modules import brute_force as _bf
 from plecost.modules.base import ScanModule
 from plecost.modules.brute.attackers.xmlrpc import XMLRPCAttacker
 
+
 class BruteModule(ScanModule):
     name = "brute"
     depends_on = ["fingerprint", "users", "xmlrpc"]

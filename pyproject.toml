@@ -37,7 +37,7 @@ dev = [
     "respx>=0.21",
     "hypothesis>=6",
     "pytest-cov>=5",
-    "ruff>=0.4",
+    "ruff==0.17.8",
     "mypy>=1.10",
     "asyncpg>=0.29",
     "jsonschema>=4",
@@ -72,7 +72,8 @@ ignore = [
     "DTZ011",
     "PYI034",    # __aenter__ return type: returns self, annotated as the concrete class
     "PYI036",    # __aexit__ signature: *args: Any keeps mypy strict happy
-    "SIM115",    # open() without context manager: CLI output file kept open for the run
+    "SIM115",
+    "TRY004",    # ValueError on malformed untrusted JSON is the contract callers catch    # open() without context manager: CLI output file kept open for the run
 ]
 
 [tool.mypy]
