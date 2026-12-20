@@ -123,6 +123,10 @@ class Scanner:
                 raise DatabaseNotFoundError(
                     f"CVE database {cve_status}: {cve_error or 'no data'}. Run 'plecost update-db'."
                 )
+            if self._opts.plugin_slugs is not None:  # explicit slugs win over the DB wordlist, even without a DB
+                plugin_wl = list(self._opts.plugin_slugs)
+            if self._opts.theme_slugs is not None:
+                theme_wl = list(self._opts.theme_slugs)
             modules = self._build_modules(store, plugin_wl, theme_wl)
             scheduler = Scheduler(modules, on_module_start=self._on_module_start, on_module_done=self._on_module_done)
             timed_out = False
@@ -150,7 +154,7 @@ class Scanner:
             magecart=ctx.magecart,
             cve_status=cve_status, cve_db_date=cve_db_date, cve_error=cve_error,
             errors=ctx.errors, coverage=ctx.coverage, timed_out=timed_out,
-            waf_blocked_requests=ctx.waf_blocked_requests,
+            waf_blocked_requests=ctx.waf_blocked_requests, requests_by_module=ctx.requests_by_module,
         )
 
     async def _init_cve_store(
@@ -225,6 +229,7 @@ class Scanner:
     async def _scan(self, ctx: ScanContext, scheduler: Scheduler) -> None:
         scan_opts = self._opts
         async with PlecostHTTPClient(scan_opts) as http:
+            http.requests_by_module = ctx.requests_by_module  # shared, so a total_timeout cut keeps the counts
             blocked = await self._check_access(ctx, http)
             if not blocked:
                 await self._learn_origin_403(ctx, http)
@@ -238,6 +243,7 @@ class Scanner:
         if not ctx.blocked and scan_opts is not self._opts:
             # Re-run with SSL disabled
             async with PlecostHTTPClient(scan_opts) as http:
+                http.requests_by_module = ctx.requests_by_module
                 blocked = await self._check_access(ctx, http)
                 if not blocked:
                     await self._learn_origin_403(ctx, http)

@@ -28,6 +28,7 @@ from plecost.database.downloader import (
     fetch_wp_latest_version,
     refetch_retrying,
 )
+from plecost.models import SLUG_RE
 from plecost.database.engine import make_engine, make_session_factory
 from plecost.database.local_patches import apply_local_corrections
 from plecost.database.models import (
@@ -229,7 +230,7 @@ async def _set_metadata(sf: async_sessionmaker[AsyncSession], key: str, value: s
         await session.commit()
 
 
-_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")  # slugs end up in probe URLs: refuse anything odd
+_SLUG_RE = SLUG_RE  # slugs end up in probe URLs: refuse anything odd
 _WPORG_QUERY = (
     "?action={action}&request[browse]=popular"  # without browse=popular the themes API returns brand-new empty themes
     "&request[fields][active_installs]=1&request[fields][version]=1&request[fields][last_updated]=1"

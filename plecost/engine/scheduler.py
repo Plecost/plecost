@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable
 
 from plecost.engine.context import ScanContext
-from plecost.engine.http_client import PlecostHTTPClient
+from plecost.engine.http_client import PlecostHTTPClient, current_module
 from plecost.modules.base import ScanModule
 
 
@@ -46,6 +46,7 @@ class Scheduler:
 
         async def run_module(m: ScanModule) -> None:
             started = False
+            current_module.set(m.name)  # each gather() coroutine runs in its own task context
             try:
                 for dep in m.depends_on:
                     if dep in events:

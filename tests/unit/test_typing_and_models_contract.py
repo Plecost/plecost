@@ -75,7 +75,8 @@ def test_scan_options_4_10_fields_are_appended_in_order() -> None:
     names = [f.name for f in dataclasses.fields(ScanOptions)]
     tail = ["headers", "rate_limit", "scope", "follow_redirects", "brute_force_resume", "brute_force_xmlrpc_multicall",
             "http_auth_header"]
-    assert names[names.index("allow_private_networks") + 1 :] == tail
+    after = names[names.index("allow_private_networks") + 1 :]
+    assert after == tail + ["plugin_slugs", "theme_slugs"]  # later releases only append
 
 
 def test_finding_new_fields_are_last() -> None:

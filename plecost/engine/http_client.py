@@ -7,6 +7,7 @@ import re
 import socket
 import urllib.request
 import zlib
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 from collections.abc import Iterable
 from typing import Any
@@ -26,6 +27,9 @@ _USER_AGENTS = [
 
 
 MAX_REDIRECTS = 10
+
+# Set by the scheduler around each module run; asyncio tasks copy the context, so concurrent modules stay apart.
+current_module: ContextVar[str] = ContextVar("plecost_current_module", default="core")
 MAX_BLOCKED_HOSTS = 50
 
 
@@ -187,6 +191,7 @@ class PlecostHTTPClient:
             follow_redirects=False,  # redirects are followed in _request, capped and guarded
         )
         self.origin_403_body: bytes | None = None  # the origin's own 403 page for a benign path
+        self.requests_by_module: dict[str, int] = {}  # every request sent (each redirect hop counts), by module
         self.waf_blocks = 0  # 403 responses with a front-proxy/WAF block page (the pre-flight 403 aborts the scan)
         self.blocked: dict[str, str] = {}  # host -> url of the first refused request (read by the scheduler)
         self.out_of_scope: dict[str, str] = {}  # host -> url of the first request refused by --scope
@@ -358,6 +363,8 @@ class PlecostHTTPClient:
             if self._limiter is not None:
                 await self._limiter.acquire()
             await self._guard(request)
+            module = current_module.get()
+            self.requests_by_module[module] = self.requests_by_module.get(module, 0) + 1
             try:
                 # Credentials only on hops with the original scheme, host and port.
                 hop = (request.url.scheme, host, request.url.port)

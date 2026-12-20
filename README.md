@@ -153,6 +153,7 @@ plecost scan https://target.example --format sarif -o plecost.sarif --fail-on hi
 | Output | `--format terminal\|json\|jsonl\|sarif\|csv`, `-o/--output`, `--quiet`, `-v/--verbose`, `-L/--lang` |
 | Exit status | `--fail-on` |
 | Depth | `--deep`, `--modules`, `--skip-modules`, `--module-option MODULE:KEY=VALUE`, `--max-duration` |
+| Wordlists | `--plugins N`, `--themes N`, `--plugin-list a,b\|@FILE`, `--theme-list a,b\|@FILE` (see [Tuning request volume](#tuning-request-volume)) |
 | Pace | `--concurrency` (default 10), `--timeout` (default 10 s), `--rate-limit` (requests per second), `--stealth`, `--aggressive` (concurrency 50) |
 | Request shaping | `-H/--header "Name: value"` (repeatable), `--cookie`, `--http-auth USER:PASS`, `--user-agent`, `--random-user-agent`, `--proxy`, `--verify-ssl/--no-verify-ssl`, `--follow-redirects/--no-follow-redirects` |
 | Authenticated scan | `-u/--user`, `-p/--password` |
@@ -166,6 +167,37 @@ Request shaping notes:
 - `--scope "*.cdn.example.com,static.example.com"` adds hosts that requests may reach; with it set, a request outside the target and the list is refused.
 - `--rate-limit` is a ceiling for the whole scan, all modules combined.
 - Headers with CR/LF/NUL, invalid names, `Content-Length`, `Transfer-Encoding` or `Connection` are rejected with exit 2.
+
+### Tuning request volume
+
+Every knob below is a `ScanOptions` field too, so the library and the CLI do the same thing.
+
+| Goal | CLI | Library (`ScanOptions(...)`) |
+|------|-----|------------------------------|
+| Probe the N most installed plugins / themes (N >= 0, fast and deep) | `--plugins N`, `--themes N` | `plugin_wordlist_size=N`, `theme_wordlist_size=N` |
+| Probe exactly these slugs, in this order, instead of the wordlist | `--plugin-list a,b` or `@file`, `--theme-list ...` | `plugin_slugs=["a", "b"]`, `theme_slugs=[...]` |
+| Run only some modules | `--modules a,b`, `--skip-modules a,b` | `modules=[...]`, `skip_modules=[...]` |
+| Cap the request rate (all modules) | `--rate-limit 5` | `rate_limit=5.0` |
+| Parallel requests | `--concurrency N` | `concurrency=N` |
+| Stop after N seconds, partial result | `--max-duration N` | `total_timeout=N` |
+| Module settings | `--module-option plugins:wporg_check=false` | `module_options={"plugins": {"wporg_check": "false"}}` |
+
+Slugs are validated (letters, digits, `.`, `_`, `-`); a bad slug exits 2 on the CLI and raises `ValueError` in the library. `@file` holds one slug per line, `#` comments allowed. Explicit slugs work even when the CVE database is missing; passive detection still runs.
+
+Worked example, a deep scan of 3 plugins at 5 requests per second:
+
+```bash
+plecost scan https://target.example --deep --plugins 3 --rate-limit 5 --modules fingerprint,plugins --format json
+```
+
+```python
+opts = ScanOptions(url="https://target.example", deep=True, plugin_wordlist_size=3,
+                   rate_limit=5.0, modules=["fingerprint", "plugins"])
+result = await Scanner(opts).run()
+print(result.requests_by_module)   # e.g. {"pre-flight": 1, "fingerprint": 4, "plugins": 12}
+```
+
+`requests_by_module` counts every request sent to the target, per module (each redirect hop counts; the `core` key is traffic outside any module). The values add up to the total. It is in the JSON output, and `-v` prints it after the scan. WordPress.org lookups made by the plugins module are not counted, they do not go to the target.
 
 ### Environment variables
 
@@ -307,6 +339,7 @@ Notes:
 - `Scanner(opts).run()` returns a `ScanResult`; `Scanner(opts).run_many([urls])` scans several targets in turn.
 - Credentials are `ScanOptions(credentials=(user, password))`. Passing `user=`/`password=` raises `TypeError`.
 - `ScanOptions` field order is API: new fields are appended with defaults. Library use is silent unless you pass callbacks.
+- Tune volume with `plugin_wordlist_size`, `plugin_slugs`, `rate_limit`, `total_timeout` and friends; read `result.requests_by_module`. Table in [Tuning request volume](#tuning-request-volume), full field list in [docs/library.md](docs/library.md).
 - `result.to_dict()` and `result.to_json(path)` give the scan result as JSON (the CLI adds `findings_by_category`).
 - The library starts no threads. If you use the Rich `VerboseDisplay`, wrap `asyncio.run()` in `try/finally` and call `display.stop()`.
 

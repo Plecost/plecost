@@ -18,7 +18,7 @@ from plecost.database.update import (  # noqa: F401  (re-exported for tests)
 )
 from plecost.catalog import _FINDINGS_REGISTRY, _finding_key
 from plecost.i18n import set_language, t
-from plecost.models import ScanOptions, ScanResult, validate_headers
+from plecost.models import SLUG_RE, ScanOptions, ScanResult, validate_headers
 
 if TYPE_CHECKING:
     pass
@@ -138,6 +138,23 @@ def _build_headers(
     return headers
 
 
+def _parse_slug_list(raw: str | None, flag: str) -> list[str] | None:
+    """Parse 'a,b,c' or '@file' (one slug per line, # comments) into validated slugs; BadParameter on error."""
+    if raw is None:
+        return None
+    if raw.startswith("@"):
+        path = Path(raw[1:])
+        if not path.is_file():
+            raise typer.BadParameter(f"file not found: {path}", param_hint=flag)
+        items = [ln.strip() for ln in path.read_text().splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    else:
+        items = [s.strip() for s in raw.split(",") if s.strip()]
+    bad = [s for s in items if not SLUG_RE.match(s)]
+    if bad:
+        raise typer.BadParameter(f"invalid slug(s): {', '.join(map(repr, bad[:5]))}", param_hint=flag)
+    return list(dict.fromkeys(items))
+
+
 def _parse_module_options(raw: list[str]) -> dict[str, dict[str, str]]:
     """Parse --module-option values like 'woocommerce:mode=semi-active' into a nested dict."""
     result: dict[str, dict[str, str]] = {}
@@ -199,6 +216,10 @@ def scan(
     max_duration: float | None = typer.Option(None, "--max-duration", min=1, help="Stop the scan after this many seconds and return a partial result"),
     brute_force_resume: str | None = typer.Option(None, "--brute-force-resume", help="JSON state file to resume a brute force run"),
     brute_force_multicall: bool = typer.Option(False, "--brute-force-multicall", help="Use xmlrpc system.multicall (only on WordPress < 4.4)"),
+    plugins: int | None = typer.Option(None, "--plugins", min=0, help="Probe the N most installed plugins (default 150, all with --deep)"),
+    themes: int | None = typer.Option(None, "--themes", min=0, help="Probe the N most installed themes (default 50, all with --deep)"),
+    plugin_list: str | None = typer.Option(None, "--plugin-list", help="Probe exactly these plugin slugs: 'a,b,c' or '@file' (one per line); replaces the wordlist"),
+    theme_list: str | None = typer.Option(None, "--theme-list", help="Probe exactly these theme slugs: 'a,b,c' or '@file'; replaces the wordlist"),
 ) -> None:
     """Scan a WordPress site for security vulnerabilities."""
     if lang:
@@ -227,6 +248,8 @@ def scan(
         raise typer.Exit(2)
 
     headers = _build_headers(header, cookie, http_auth, vhost)
+    plugin_slugs = _parse_slug_list(plugin_list, "--plugin-list")
+    theme_slugs = _parse_slug_list(theme_list, "--theme-list")
 
     try:
         uvloop = __import__("uvloop")
@@ -276,6 +299,10 @@ def scan(
             brute_force_resume=brute_force_resume,
             brute_force_xmlrpc_multicall=brute_force_multicall,
             http_auth_header=headers.get("Authorization") if http_auth is not None else None,
+            plugin_wordlist_size=plugins,
+            theme_wordlist_size=themes,
+            plugin_slugs=plugin_slugs,
+            theme_slugs=theme_slugs,
         )
 
         if deep:
@@ -308,6 +335,10 @@ def scan(
 
         if not doc_on_stdout:
             TerminalReporter(result, console=out, quiet=quiet).print()
+            if verbose and result.requests_by_module:
+                counts = sorted(result.requests_by_module.items(), key=lambda kv: -kv[1])
+                out.print(f"[dim]Requests: {sum(result.requests_by_module.values())} total ("
+                          + ", ".join(f"{m} {n}" for m, n in counts) + ")[/dim]")
 
         if fmt is OutputFormat.terminal and output:
             target_output = output

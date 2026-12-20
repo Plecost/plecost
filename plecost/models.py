@@ -120,6 +120,7 @@ def derive_finding_category(finding_id: str) -> str:
 
 
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$")  # slugs end up in probe URLs: refuse anything odd
 _FORBIDDEN_HEADERS = {"content-length", "transfer-encoding", "connection"}
 
 
@@ -328,6 +329,7 @@ class ScanResult:
     coverage: dict[str, ModuleCoverage] = field(default_factory=dict)
     timed_out: bool = False  # True when total_timeout cut the scan: result is partial
     waf_blocked_requests: int = 0  # 403 responses that looked like WAF block pages (coverage reduced)
+    requests_by_module: dict[str, int] = field(default_factory=dict)  # requests sent, by module; sums to the total
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-serializable dict (enums as values, datetimes as ISO strings)."""
@@ -384,6 +386,8 @@ class ScanOptions:
     # The Authorization value built from --http-auth or URL userinfo (Basic). Only this exact value is
     # kept on anonymous probes; any other Authorization header (Bearer, app password) is dropped there.
     http_auth_header: str | None = field(default=None, repr=False)
+    plugin_slugs: list[str] | None = None  # exact plugin slugs to probe, in order, instead of the DB wordlist
+    theme_slugs: list[str] | None = None  # same for themes
     # Never valid: only present so a mistaken ScanOptions(user=..., password=...) gets a useful hint
     user: InitVar[str | None] = None
     password: InitVar[str | None] = None
@@ -396,3 +400,10 @@ class ScanOptions:
         if not had_auth and self.http_auth_header is None:
             self.http_auth_header = self.headers.get("Authorization")  # added from URL userinfo
         validate_headers(self.headers)
+        for slugs in (self.plugin_slugs, self.theme_slugs):
+            bad = [s for s in slugs or [] if not SLUG_RE.match(s)]
+            if bad:
+                raise ValueError(f"invalid slug(s): {', '.join(map(repr, bad[:5]))}")
+        for size in (self.plugin_wordlist_size, self.theme_wordlist_size):
+            if size is not None and size < 0:
+                raise ValueError("wordlist sizes must be >= 0")

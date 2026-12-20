@@ -35,6 +35,7 @@ One target gives one object, several targets give an array of objects. The autho
 | `errors` | array | `module`, `target`, `error`, `kind` (`network`, `timeout`, `exception`, `blocked`, `out_of_scope`) |
 | `coverage` | object | Per module: `status` (`completed`, `failed`, `timed_out`, `skipped`), `checked`, `failed` |
 | `timed_out` | boolean | `--max-duration` cut the scan; the result is partial |
+| `requests_by_module` | object | Requests sent to the target per module name (`pre-flight`, `plugins`, ...; `core` = outside any module); the values sum to the scan's total |
 | `findings_by_category` | object | Same finding objects grouped by `category` (added by the reporter) |
 
 A finding:
@@ -85,6 +86,7 @@ Sample (trimmed):
   "coverage": {"fingerprint": {"status": "completed", "checked": 0, "failed": 0},
                "waf": {"status": "skipped", "checked": 0, "failed": 0}},
   "timed_out": false,
+  "requests_by_module": {"pre-flight": 1, "fingerprint": 4, "plugins": 12},
   "findings_by_category": {"credentials_exposed": ["..."], "version_disclosure": ["..."]}
 }
 ```

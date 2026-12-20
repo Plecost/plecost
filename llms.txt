@@ -22,14 +22,14 @@ Only scan sites you are authorized to test.
     plecost explain PC-MCFG-001                                  # text and remediation of a finding ID
     plecost modules list                                         # modules and dependencies
 
-Useful flags (all verified with `plecost scan --help`): `--modules a,b`, `--skip-modules a,b`, `--module-option MODULE:KEY=VALUE`, `--format terminal|json|jsonl|sarif|csv`, `-o FILE`, `--fail-on critical|high|medium|low|info|none`, `--max-duration SECONDS`, `--rate-limit N` (requests per second), `--concurrency`, `--timeout`, `-H "Name: value"`, `--cookie`, `--http-auth USER:PASS`, `--vhost`, `--scope`, `--proxy`, `--user-agent`, `--no-verify-ssl`, `--lang en|es`, `--quiet`, `-v`.
+Useful flags (all verified with `plecost scan --help`): `--modules a,b`, `--skip-modules a,b`, `--module-option MODULE:KEY=VALUE`, `--format terminal|json|jsonl|sarif|csv`, `-o FILE`, `--fail-on critical|high|medium|low|info|none`, `--max-duration SECONDS`, `--rate-limit N` (requests per second), `--plugins N`, `--themes N`, `--plugin-list a,b|@FILE`, `--theme-list a,b|@FILE` (wordlist size / exact slugs), `--concurrency`, `--timeout`, `-H "Name: value"`, `--cookie`, `--http-auth USER:PASS`, `--vhost`, `--scope`, `--proxy`, `--user-agent`, `--no-verify-ssl`, `--lang en|es`, `--quiet`, `-v`.
 
 Brute force runs only with `--brute-force` (plus `--brute-force-defaults` and/or `--brute-force-wordlist FILE`, `--brute-force-combine`, `--brute-force-resume STATE.json`, `--brute-force-multicall` which only applies to WordPress < 4.4). `--aggressive` never enables it.
 
 ## Read the output
 
 - With a non-terminal `--format` and no `-o`, stdout is only the document; messages go to stderr. Parse stdout directly.
-- `json`: one object per target (an array for several targets). Main keys: `url`, `is_wordpress`, `wordpress_version`, `plugins[]`, `themes[]`, `users[]`, `findings[]`, `summary`, `blocked`, `cve_status`, `cve_db_date`, `errors[]`, `coverage{}`, `timed_out`, `waf_blocked_requests` (403 block pages from a WAF; >0 means probes were denied and coverage is reduced, reported as PC-WAF-002; the scan still counts as complete, exit code 3 is not used).
+- `json`: one object per target (an array for several targets). Main keys: `url`, `is_wordpress`, `wordpress_version`, `plugins[]`, `themes[]`, `users[]`, `findings[]`, `summary`, `blocked`, `cve_status`, `cve_db_date`, `errors[]`, `coverage{}`, `timed_out`, `requests_by_module{}` (requests sent per module, sums to the total), `waf_blocked_requests` (403 block pages from a WAF; >0 means probes were denied and coverage is reduced, reported as PC-WAF-002; the scan still counts as complete, exit code 3 is not used).
 - A finding has: `id`, `severity` (CRITICAL, HIGH, MEDIUM, LOW, INFO), `title`, `description`, `remediation`, `evidence{}`, `module`, `category`, plus for CVEs `cve_id`, `cvss`, `kev`, `epss`, `has_exploit`, `exploit_refs[]`, `component`, `installed_version`, `affected_range`, `fixed_version`.
 - `jsonl`: one JSON object per target per line. `csv`: one row per finding. `sarif`: SARIF 2.1.0, one run per fully scanned target, at most 20 targets per file.
 - Schemas and real samples: docs/output-formats.md. Full JSON reference: docs/json-output-format.md.
@@ -57,6 +57,7 @@ Brute force runs only with `--brute-force` (plus `--brute-force-defaults` and/or
 
 - Public API (`plecost.__all__`): Scanner, ScanOptions, ScanResult, UpdateResult, DbStatus, db_status, update_db, CatalogEntry, get_catalog.
 - `await update_db(db_url)` and `await db_status(db_url)` manage the database; `get_catalog()` lists the 135 finding IDs.
+- `result.requests_by_module: dict[str, int]` = requests sent to the target per module (`pre-flight`, `plugins`, ...; `core` = outside modules).
 - Credentials: `ScanOptions(credentials=(user, password))` (not `user=`/`password=`, which raises TypeError). Other options: see the `ScanOptions` dataclass in plecost/models.py.
 - Callbacks (optional): `on_module_start(name)`, `on_module_done(name)`, `on_finding(finding)`, `on_module_progress(name, current, total)`. Without them the library prints nothing.
 - Multiple targets: `await Scanner(opts).run_many([url1, url2])`.
@@ -85,3 +86,56 @@ Format `PC-<MODULE>-<NNN>`, stable and permanent (for example `PC-MCFG-001` wp-c
 - docs/ci.md: GitHub Actions and GitLab examples, exit codes
 - docs/output-formats.md: JSON, JSONL, SARIF, CSV schemas
 - docs/json-output-format.md: complete JSON field reference
+
+## ScanOptions fields (library) and their CLI flags
+
+Only `url` is required. Order is API (new fields are appended). Presentation flags (`--format`, `--quiet`, `-v`, `--fail-on`, `--lang`, `-T`) have no field: use `result.to_dict()` and your own logic.
+
+| Field | Type | Default | CLI flag | Effect |
+|-------|------|---------|----------|--------|
+| url | str | required | URL | Target; `user:pass@` userinfo becomes a Basic Authorization header |
+| concurrency | int | 10 | --concurrency (--aggressive = 50) | Parallel requests per module pool |
+| timeout | int | 10 | --timeout | Per-request timeout, seconds |
+| proxy | str or None | None | --proxy | http or socks5 proxy URL |
+| modules | list[str] or None | None (all) | --modules | Run only these modules |
+| skip_modules | list[str] | [] | --skip-modules | Skip these modules |
+| credentials | (str, str) or None | None | -u / -p | WordPress login for authenticated checks |
+| stealth | bool | False | --stealth | Random delays |
+| aggressive | bool | False | --aggressive | Max concurrency |
+| user_agent | str | Plecost/4.0 | --user-agent | User-Agent header |
+| random_user_agent | bool | False | --random-user-agent | Random browser UA |
+| verify_ssl | bool | True | --no-verify-ssl | TLS certificate verification |
+| force | bool | False | --force | Scan even if WordPress is not detected |
+| deep | bool | False | --deep | Full wordlists (unless a size or slug list is set); enables the POST webshell probe |
+| output | str or None | None | -o | Path hint; the library does not write files, use `result.to_json(path)` |
+| db_url | str or None | ~/.plecost/db/plecost.db | --db-url | CVE database URL |
+| module_options | dict[str, dict[str, str]] | {} | --module-option MODULE:KEY=VALUE | Per-module settings, e.g. `{"plugins": {"wporg_check": "false"}}` |
+| brute_force | bool | False | --brute-force | Enable login brute force |
+| brute_force_wordlist | str or None | None | --brute-force-wordlist | Password file |
+| brute_force_combine | bool | False | --brute-force-combine | Combine file and built-in list |
+| brute_force_use_defaults | bool | False | --brute-force-defaults | Built-in ~70 passwords |
+| require_cve_db | bool | False | (none) | Raise DatabaseNotFoundError if the CVE DB is missing or empty |
+| total_timeout | float or None | None | --max-duration | Whole-scan deadline, seconds; returns a partial result (`timed_out=True`) |
+| module_timeout | float or None | None | (none) | Per-module deadline, seconds |
+| passive_only | bool | False | (none) | Only modules that read the home page and headers |
+| max_response_bytes | int or None | 2000000 | (none) | Cap on bodies read |
+| plugin_wordlist_size | int or None | None (150 fast, all deep) | --plugins N | Probe the N most installed plugins; N >= 0 |
+| theme_wordlist_size | int or None | None (50 fast, all deep) | --themes N | Same for themes |
+| max_evidence_chars | int or None | 4000 | (none) | Cap on evidence strings |
+| allow_private_networks | bool | True | (none) | False refuses private, loopback and link-local targets |
+| headers | dict[str, str] | {} | -H / --cookie / --http-auth / --vhost | Extra request headers |
+| rate_limit | float or None | None | --rate-limit | Max requests per second, all modules |
+| scope | list[str] | [] | --scope | Extra in-scope hosts; empty = no restriction |
+| follow_redirects | bool | True | --follow-redirects | Default redirect behaviour |
+| brute_force_resume | str or None | None | --brute-force-resume | State file for resuming |
+| brute_force_xmlrpc_multicall | bool | False | --brute-force-multicall | system.multicall, WordPress < 4.4 only |
+| http_auth_header | str or None | None | --http-auth | Prebuilt Authorization value |
+| plugin_slugs | list[str] or None | None | --plugin-list | Probe exactly these plugin slugs, in order, instead of the wordlist; invalid slug raises ValueError |
+| theme_slugs | list[str] or None | None | --theme-list | Same for themes |
+
+Example, deep scan of 3 plugins at 5 requests per second:
+
+    opts = ScanOptions(url="https://target.example", deep=True, plugin_wordlist_size=3, rate_limit=5.0,
+                       modules=["fingerprint", "plugins"])
+    result = await Scanner(opts).run()
+    print(result.requests_by_module)
