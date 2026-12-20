@@ -20,7 +20,24 @@ from plecost.database.update import (  # noqa: F401  (re-exported for tests)
 from plecost.i18n import set_language, t
 from plecost.models import SLUG_RE, ScanOptions, ScanResult, validate_headers
 
-app = typer.Typer(name="plecost", help="The best black-box WordPress security scanner.")
+app = typer.Typer(name="plecost", help="Black-box WordPress security scanner.")
+
+
+def _print_version(value: bool) -> None:
+    if value:
+        from importlib.metadata import version
+
+        typer.echo(f"plecost {version('plecost')}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _main(
+    version_flag: bool = typer.Option(
+        False, "--version", callback=_print_version, is_eager=True, help="Show the version and exit."
+    ),
+) -> None:
+    """Black-box WordPress security scanner."""
 console = Console()
 
 

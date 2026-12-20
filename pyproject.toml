@@ -79,3 +79,8 @@ ignore = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
+
+[tool.hatch.build.targets.sdist]
+# Only what a source build needs: never local worktrees, plans or benchmark data.
+include = ["/plecost", "/tests", "/README.md", "/LICENSE", "/CHANGELOG.md", "/llms.txt", "/pyproject.toml"]
+exclude = ["/tests/dvwp"]  # lab fixtures include webshell samples

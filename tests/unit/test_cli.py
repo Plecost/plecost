@@ -339,3 +339,15 @@ def test_reporter_version_matches_package_metadata():
     from plecost.reporters import terminal
 
     assert terminal._PLECOST_VERSION == version("plecost")
+
+
+def test_version_flag_prints_package_version() -> None:
+    from importlib.metadata import version
+
+    from typer.testing import CliRunner
+
+    from plecost.cli import app
+
+    r = CliRunner().invoke(app, ["--version"])
+    assert r.exit_code == 0
+    assert r.output.strip() == f"plecost {version('plecost')}"
