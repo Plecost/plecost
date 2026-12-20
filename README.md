@@ -379,19 +379,21 @@ WPScan ran without an API token, so it reports no vulnerabilities by design; its
 | Exact versions | 13 | **14** | - | 9 | 11 | 3 | 12 |
 | Plugins reported that are not installed | **0** | **0** | 0 | 0 | 0 | 0 | 19 |
 | Webshells found (of 5) | **5** | **5** | 0 | 0 | 0 | 0 | 0 |
-| Requests | 663 | 8,093 | 35 | 64,522 | 2,252 | 13 | 21,807 |
+| Requests | 763 | 8,097 | 35 | 64,522 | 2,252 | 13 | 21,807 |
 | Time | 4.8 s | 45.5 s | 2.0 s | 1200 s | 30.0 s | 0.9 s | 434 s |
 
 ### CVE accuracy on DVWP
 
-Every reported CVE was checked against the installed version using WPVulnerability and NVD as independent ground truth (382 CVEs truly affect the installed components).
+Every reported CVE was checked against the installed version using WPVulnerability and NVD as independent ground truth (382 CVEs truly affect the installed components). Plecost numbers are with the CVE database of the first 4.10 release (built 2026-12-20, [release-candidate-2026-12-20](tools/bench-results/release-candidate-2026-12-20/README.md)); the other tools are from the same lab run.
 
 | | Correct | False | Missed | Precision | Recall |
 |---|---|---|---|---|---|
-| Plecost deep | 333 | 1 | 49 | 99.7% | **87.2%** |
-| Plecost fast | 297 | 1 | 85 | 99.7% | 77.7% |
+| Plecost deep | 378 | 0 | 4 | 100% | **99.0%** |
+| Plecost fast | 337 | 0 | 45 | 100% | 88.2% |
 | WPProbe bruteforce | 219 | 1 | 163 | 99.5% | 57.3% |
 | Nuclei `wordpress` | 4 | 0 | 378 | 100% | 1.0% |
+
+Plecost also reports 15-16 WPVulnerability advisories that have no CVE id yet; they are not in the CVE-only ground truth and are left out of the precision figure. Fast mode misses the 41 wpDiscuz CVEs because that plugin is outside the top 250.
 
 ### Clean site and the same site behind a WAF
 
@@ -406,7 +408,7 @@ Behind the WAF, ModSecurity denied 83 Plecost requests in fast mode. Plecost cou
 
 ### Where Plecost is weaker
 
-- Request volume: deep mode sends about 8,000 to 11,000 requests per site. Fast mode (about 660 to 1,030) is close to Nuclei; WPProbe stealthy and WPScan default send a few dozen but find far less.
+- Request volume: deep mode sends about 8,000 to 11,000 requests per site. Fast mode (about 760 to 1,130) is close to Nuclei; WPProbe stealthy and WPScan default send a few dozen but find far less.
 - Users: none of the 4 users on DVWP was found by any tool, Plecost included. On the clean site Plecost and Nuclei find `admin`.
 - The clean site exits with code 1 under the default `--fail-on` because XML-RPC is open (3 HIGH findings of a default install).
 
