@@ -13,9 +13,14 @@ from plecost.server.report_model import ScanReport
 
 MAX_RESPONSE_BYTES_CEILING = 16 * 1024 * 1024
 MAX_WORDLIST_SIZE = 10_000  # above the full lists (about 5,000 plugins, 1,000 themes)
-_API_ONLY = {"brute_force_passwords", "brute_force_resume_enabled"}
+_API_ONLY = {"brute_force_passwords"}
 
 _Password = Annotated[str, Field(max_length=256)]
+_Name = Annotated[str, Field(max_length=256)]  # module name, scope host or slug
+_HeaderName = Annotated[str, Field(max_length=256)]
+_HeaderValue = Annotated[str, Field(max_length=8192)]
+_OptionKey = Annotated[str, Field(max_length=128)]
+_OptionValue = Annotated[str, Field(max_length=8192)]
 
 
 class ScanRequest(BaseModel):
@@ -26,8 +31,8 @@ class ScanRequest(BaseModel):
     url: str = Field(pattern=r"^https?://\S+$", max_length=2048, description="Target URL, http or https only.")
     concurrency: int = Field(10, ge=1, le=50, description="Concurrent requests to the target.")
     timeout: int = Field(10, ge=1, le=120, description="Per-request timeout in seconds.")
-    modules: list[str] | None = Field(None, description="Modules to run; null runs all.")
-    skip_modules: list[str] = Field(default_factory=list, description="Modules to skip.")
+    modules: list[_Name] | None = Field(None, max_length=100, description="Modules to run; null runs all.")
+    skip_modules: list[_Name] = Field(default_factory=list, max_length=100, description="Modules to skip.")
     credentials: tuple[str, str] | None = Field(None, description="WordPress (user, password) for authenticated checks.")
     stealth: bool = Field(False, description="Stealth mode (fewer, slower requests).")
     aggressive: bool = Field(False, description="Aggressive mode.")
@@ -36,8 +41,8 @@ class ScanRequest(BaseModel):
     verify_ssl: bool = Field(True, description="Verify the target TLS certificate.")
     force: bool = Field(False, description="Scan even if WordPress is not detected.")
     deep: bool = Field(False, description="Full wordlists instead of the fast top-N lists.")
-    module_options: dict[str, dict[str, str]] = Field(
-        default_factory=dict, description="Per-module options, plain strings only."
+    module_options: dict[_OptionKey, Annotated[dict[_OptionKey, _OptionValue], Field(max_length=50)]] = Field(
+        default_factory=dict, max_length=50, description="Per-module options, plain strings only."
     )
     brute_force: bool = Field(False, description="Enable the brute-force module.")
     brute_force_combine: bool = Field(False, description="Combine users and passwords.")
@@ -52,17 +57,16 @@ class ScanRequest(BaseModel):
     plugin_wordlist_size: int | None = Field(None, ge=0, le=MAX_WORDLIST_SIZE, description="Plugins to probe.")
     theme_wordlist_size: int | None = Field(None, ge=0, le=MAX_WORDLIST_SIZE, description="Themes to probe.")
     max_evidence_chars: int | None = Field(4000, ge=1, le=100_000, description="Cap on evidence strings.")
-    headers: dict[str, str] = Field(default_factory=dict, description="Extra request headers.")
+    headers: dict[_HeaderName, _HeaderValue] = Field(default_factory=dict, max_length=50, description="Extra request headers.")
     rate_limit: float | None = Field(None, gt=0, le=100, description="Max requests per second to the target.")
-    scope: list[str] = Field(default_factory=list, description="Extra in-scope hosts.")
+    scope: list[_Name] = Field(default_factory=list, max_length=100, description="Extra in-scope hosts.")
     follow_redirects: bool = Field(True, description="Follow redirects by default.")
     brute_force_xmlrpc_multicall: bool = Field(False, description="Use xmlrpc multicall (WordPress < 4.4).")
-    plugin_slugs: list[str] | None = Field(None, description="Exact plugin slugs to probe, in order.")
-    theme_slugs: list[str] | None = Field(None, description="Exact theme slugs to probe, in order.")
+    plugin_slugs: list[_Name] | None = Field(None, max_length=MAX_WORDLIST_SIZE, description="Exact plugin slugs to probe, in order.")
+    theme_slugs: list[_Name] | None = Field(None, max_length=MAX_WORDLIST_SIZE, description="Exact theme slugs to probe, in order.")
     brute_force_passwords: list[_Password] | None = Field(
         None, max_length=10_000, description="Inline passwords for brute force (max 10,000, 256 chars each)."
     )
-    brute_force_resume_enabled: bool = Field(False, description="Keep brute-force resume state on the worker.")
 
     def to_scan_options(
         self,

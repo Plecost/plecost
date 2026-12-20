@@ -5,11 +5,14 @@ Independent of plecost.server.models: records are plain TypedDicts validated wit
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import UTC, datetime
 from typing import TypedDict
 
 from coredis import Redis, RedisCluster
 from pydantic import TypeAdapter
+
+logger = logging.getLogger("plecost.server")
 
 type RedisClient = Redis[str] | RedisCluster[str]
 
@@ -117,7 +120,10 @@ class ProgressWriter:
     async def _loop(self) -> None:
         while True:
             await asyncio.sleep(self._interval)
-            await self._flush()
+            try:
+                await self._flush()
+            except Exception:  # a Redis blip must not freeze updated_at for good: the api would call the scan lost
+                logger.exception("progress flush failed")
 
     async def start(self) -> None:
         # Keep the api's created_at; start() is the only place that reads Redis.

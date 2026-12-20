@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from streaq import Worker
 from streaq.task import AsyncRegisteredTask
 
+from plecost.models import strip_url_userinfo
 from plecost.reporters.json_reporter import JSONReporter
 from plecost.reporters.sarif import to_sarif
 from plecost.scanner import Scanner
@@ -65,10 +66,14 @@ async def temp_wordlist(passwords: list[str] | None) -> AsyncIterator[str | None
     if passwords is None:
         yield None
         return
-    fd, path = tempfile.mkstemp(prefix="plecost-wl-", suffix=".txt")
-    try:
+    fd, path = tempfile.mkstemp(prefix="plecost-wl-", suffix=".txt")  # 0600
+
+    def write() -> None:
         with os.fdopen(fd, "w") as fh:
             fh.write("\n".join(passwords) + "\n")
+
+    try:
+        await asyncio.to_thread(write)
         yield path
     finally:
         with suppress(FileNotFoundError):
@@ -116,19 +121,16 @@ def build_worker(settings: WorkerSettings) -> tuple[Worker[None], RunScanTask]:
             logger.info("scan %s cancelled before start", scan_id)
             raise ScanCancelledError(scan_id)
         request = ScanRequest.model_validate_json(request_json)
-        logger.info("scan %s started: %s", scan_id, request.url)
+        logger.info("scan %s started: %s", scan_id, strip_url_userinfo(request.url, {})[0])
         writer = progress.ProgressWriter(worker.redis, scan_id, datetime.now(UTC))
         try:
             async with temp_wordlist(request.brute_force_passwords) as wordlist:
-                resume = settings.state_dir / f"{scan_id}.json" if request.brute_force_resume_enabled else None
-                if resume is not None:
-                    resume.parent.mkdir(parents=True, exist_ok=True)
                 opts = request.to_scan_options(
                     db_url=settings.db_url,
                     allow_private_networks=settings.allow_private_networks,
                     proxy=settings.proxy,
                     brute_force_wordlist=wordlist,
-                    brute_force_resume=str(resume) if resume is not None else None,
+                    brute_force_resume=None,
                 )
                 opts.total_timeout = effective_total_timeout(opts.total_timeout, settings.scan_timeout)
                 await writer.start()
@@ -140,7 +142,10 @@ def build_worker(settings: WorkerSettings) -> tuple[Worker[None], RunScanTask]:
                         on_module_progress=writer.on_module_progress,
                     ).run()
                 finally:
-                    await writer.stop(datetime.now(UTC))
+                    try:  # a progress write must never decide the outcome of the scan
+                        await writer.stop(datetime.now(UTC))
+                    except Exception:
+                        logger.exception("scan %s: final progress flush failed", scan_id)
             result = dataclasses.replace(result, scan_id=scan_id)
             output = ScanOutput(
                 report=ScanReport.model_validate_json(JSONReporter(result).to_string()),

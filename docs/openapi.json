@@ -857,12 +857,6 @@
             "description": "Inline passwords for brute force (max 10,000, 256 chars each).",
             "title": "Brute Force Passwords"
           },
-          "brute_force_resume_enabled": {
-            "default": false,
-            "description": "Keep brute-force resume state on the worker.",
-            "title": "Brute Force Resume Enabled",
-            "type": "boolean"
-          },
           "brute_force_use_defaults": {
             "default": false,
             "description": "Use the built-in password list.",
@@ -925,9 +919,14 @@
           },
           "headers": {
             "additionalProperties": {
+              "maxLength": 8192,
               "type": "string"
             },
             "description": "Extra request headers.",
+            "maxProperties": 50,
+            "propertyNames": {
+              "maxLength": 256
+            },
             "title": "Headers",
             "type": "object"
           },
@@ -957,11 +956,20 @@
           "module_options": {
             "additionalProperties": {
               "additionalProperties": {
+                "maxLength": 8192,
                 "type": "string"
+              },
+              "maxProperties": 50,
+              "propertyNames": {
+                "maxLength": 128
               },
               "type": "object"
             },
             "description": "Per-module options, plain strings only.",
+            "maxProperties": 50,
+            "propertyNames": {
+              "maxLength": 128
+            },
             "title": "Module Options",
             "type": "object"
           },
@@ -982,8 +990,10 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 256,
                   "type": "string"
                 },
+                "maxItems": 100,
                 "type": "array"
               },
               {
@@ -1003,8 +1013,10 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 256,
                   "type": "string"
                 },
+                "maxItems": 10000,
                 "type": "array"
               },
               {
@@ -1057,16 +1069,20 @@
           "scope": {
             "description": "Extra in-scope hosts.",
             "items": {
+              "maxLength": 256,
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Scope",
             "type": "array"
           },
           "skip_modules": {
             "description": "Modules to skip.",
             "items": {
+              "maxLength": 256,
               "type": "string"
             },
+            "maxItems": 100,
             "title": "Skip Modules",
             "type": "array"
           },
@@ -1080,8 +1096,10 @@
             "anyOf": [
               {
                 "items": {
+                  "maxLength": 256,
                   "type": "string"
                 },
+                "maxItems": 10000,
                 "type": "array"
               },
               {

@@ -11,7 +11,7 @@ EXCLUDED: Final = {
     "db_url", "output", "http_auth_header", "allow_private_networks", "proxy",
     "brute_force_wordlist", "brute_force_resume", "user", "password",
 }
-API_ONLY: Final = {"brute_force_passwords", "brute_force_resume_enabled"}
+API_ONLY: Final = {"brute_force_passwords"}
 
 
 def _req(**kw: object) -> ScanRequest:

@@ -5,7 +5,6 @@ Worker paths run against a real `plecost-server worker` subprocess, real Redis a
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import os
 import signal
@@ -397,7 +396,7 @@ async def _until_running(task: Task[[str], str]) -> None:
         await asyncio.sleep(0.2)
 
 
-async def test_brute_force_passwords_use_a_temp_wordlist_and_resume_state(
+async def test_brute_force_passwords_use_a_temp_wordlist_and_leave_no_state(
     redis_url: str, login_wordpress: str, tmp_path: Path
 ) -> None:
     passwords = ["pw-one", "pw-two"]
@@ -405,15 +404,14 @@ async def test_brute_force_passwords_use_a_temp_wordlist_and_resume_state(
         async with _queue(redis_url) as (run_scan, _):
             task = await run_scan.enqueue(_req(
                 login_wordpress, modules=["fingerprint", "users", "brute_force"], brute_force=True,
-                brute_force_passwords=passwords, brute_force_resume_enabled=True,
+                brute_force_passwords=passwords,
             ))  # fmt: skip
             res = await task.result(timeout=120)
             assert res.success, res.exception
-            scan_id = task.id
-    state = json.loads((tmp_path / "state" / f"{scan_id}.json").read_text())
-    digest = hashlib.sha256("\n".join(passwords).encode()).hexdigest()
-    assert state["passwords_sha256"] == digest  # the brute force read the inline passwords
-    assert state["progress"]["wp-login"]["admin"] == 2
+    assert res.result is not None
+    report = ScanOutput.model_validate_json(res.result).report
+    assert report.scan_id == task.id
+    assert not (tmp_path / "state").exists()  # no resume file with cracked credentials is left behind
     assert list((tmp_path / "tmp").glob("plecost-wl-*")) == []  # the temp wordlist is gone
 
 

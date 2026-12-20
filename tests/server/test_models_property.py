@@ -64,7 +64,6 @@ _FIELDS: dict[str, st.SearchStrategy[object]] = {
     "plugin_slugs": st.none() | st.lists(_slug, max_size=5),
     "theme_slugs": st.none() | st.lists(_slug, max_size=5),
     "brute_force_passwords": st.none() | st.lists(st.text(max_size=260), max_size=5),
-    "brute_force_resume_enabled": st.booleans(),
 }
 
 

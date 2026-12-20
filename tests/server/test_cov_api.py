@@ -227,11 +227,9 @@ async def test_done_then_malformed_and_unavailable_result(
 
 
 async def test_failed_scan_reports_the_exception_message(redis_url: str, tmp_path: Path) -> None:
-    blocker = tmp_path / "file"
-    blocker.write_text("x")  # a state dir below a regular file: the resume mkdir fails inside the scan
     async with api_app(redis_url) as (c, _):
-        with worker_process(redis_url, tmp_path, "--state-dir", str(blocker / "sub")):
-            scan_id = await _enqueue(c, brute_force_resume_enabled=True)
+        with worker_process(redis_url, tmp_path):
+            scan_id = await _enqueue(c, require_cve_db=True)  # the worker has no CVE database: the scan raises
             state = await _poll(c, scan_id, lambda s: s in FINAL)
         assert state["status"] == "failed"
         assert isinstance(state["error"], str)
