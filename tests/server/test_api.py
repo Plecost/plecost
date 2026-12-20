@@ -20,6 +20,7 @@ from plecost.server import app as app_module
 from plecost.server.app import create_app
 from plecost.server.settings import ApiSettings
 from tests.server.test_worker import SECRET, worker_process
+from tests.server.docker_context import DOCKER_CONTEXT
 
 TOKEN = "t" * 32
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -159,7 +160,7 @@ def _redis_on_port(port: int) -> Iterator[None]:
     """A throwaway docker redis (context lighter) on a given port; always removed."""
     name = f"plecost-test-late-redis-{secrets.token_hex(4)}"
     run = subprocess.run(
-        ["docker", "--context", "lighter", "run", "-d", "--rm", "--name", name,
+        ["docker", "--context", DOCKER_CONTEXT, "run", "-d", "--rm", "--name", name,
          "-p", f"127.0.0.1:{port}:6379", "redis:7-alpine"],
         check=False, capture_output=True, text=True, timeout=120,
     )  # fmt: skip
@@ -167,7 +168,7 @@ def _redis_on_port(port: int) -> Iterator[None]:
     try:
         yield
     finally:
-        subprocess.run(["docker", "--context", "lighter", "stop", "-t", "1", name], check=False, capture_output=True)
+        subprocess.run(["docker", "--context", DOCKER_CONTEXT, "stop", "-t", "1", name], check=False, capture_output=True)
 
 
 async def test_api_recovers_when_redis_comes_up_after_the_api_started(monkeypatch: pytest.MonkeyPatch) -> None:

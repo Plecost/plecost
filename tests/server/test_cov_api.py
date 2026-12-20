@@ -29,6 +29,7 @@ from plecost.server.models import ScanState
 from plecost.server.settings import BUILTIN_MAX_RESPONSE_BYTES, ApiSettings
 from plecost.server.tasks import ScanOutput
 from tests.server.test_worker import SECRET, worker_process
+from tests.server.docker_context import DOCKER_CONTEXT
 
 UNKNOWN: Final = "6f4f7a3e-8f4e-4b0e-9a55-0c1c1f3b2a11"
 
@@ -48,7 +49,7 @@ def _redis_on_port(port: int) -> Iterator[None]:
     """A throwaway docker redis (context lighter) on a given port; always removed."""
     name = f"plecost-test-cov-redis-{secrets.token_hex(4)}"
     run = subprocess.run(
-        ["docker", "--context", "lighter", "run", "-d", "--rm", "--name", name,
+        ["docker", "--context", DOCKER_CONTEXT, "run", "-d", "--rm", "--name", name,
          "-p", f"127.0.0.1:{port}:6379", "redis:7-alpine"],
         check=False, capture_output=True, text=True, timeout=120,
     )  # fmt: skip
@@ -56,7 +57,7 @@ def _redis_on_port(port: int) -> Iterator[None]:
     try:
         yield
     finally:
-        subprocess.run(["docker", "--context", "lighter", "stop", "-t", "1", name], check=False, capture_output=True)
+        subprocess.run(["docker", "--context", DOCKER_CONTEXT, "stop", "-t", "1", name], check=False, capture_output=True)
 
 
 async def _poll(

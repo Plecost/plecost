@@ -1,6 +1,5 @@
 """Integration: build the real image and run its entrypoints (slow)."""
 
-import os
 import subprocess
 import uuid
 from collections.abc import Iterator
@@ -8,9 +7,10 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from tests.server.docker_context import DOCKER_CONTEXT
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTEXT = "default" if os.environ.get("PLECOST_TEST_DOCKER_CONTEXT") else "lighter"
+CONTEXT = DOCKER_CONTEXT
 
 
 def _docker(*args: str, timeout: int = 900) -> subprocess.CompletedProcess[str]:

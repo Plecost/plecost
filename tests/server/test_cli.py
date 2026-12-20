@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 
@@ -35,7 +36,7 @@ def test_help_lists_every_flag(command: str, flags: list[str]) -> None:
     result = runner.invoke(cli.app, [command, "--help"])
     assert result.exit_code == 0
     for flag in flags:
-        assert flag in result.output
+        assert flag in re.sub(r"\x1b\[[0-9;]*m", "", result.output)  # CI forces Rich colour
 
 
 def test_pure_builders() -> None:

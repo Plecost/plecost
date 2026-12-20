@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from tests.server.docker_context import DOCKER_CONTEXT
 
 COMPOSE_FILE = Path(__file__).with_name("docker-compose.server.yml")
 LAB_URL = "http://wordpress"  # name of the lab on the compose network, as the workers see it
@@ -26,7 +27,7 @@ class Stack:
 
     def compose(self, *args: str, timeout: int = 1800) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["docker", "--context", "lighter", "compose", "-p", self.project, "-f", str(COMPOSE_FILE), *args],
+            ["docker", "--context", DOCKER_CONTEXT, "compose", "-p", self.project, "-f", str(COMPOSE_FILE), *args],
             capture_output=True, text=True, timeout=timeout, check=False, env=self.env,
         )  # fmt: skip
 

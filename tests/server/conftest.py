@@ -14,6 +14,7 @@ import pytest
 import uvicorn
 
 from tests.server.fake_wordpress import make_app
+from tests.server.docker_context import DOCKER_CONTEXT
 
 
 def _free_port() -> int:
@@ -42,7 +43,7 @@ def redis_url() -> Iterator[str]:
     port = _free_port()
     try:
         run = subprocess.run(
-            ["docker", "--context", "lighter", "run", "-d", "--rm", "--name", name,
+            ["docker", "--context", DOCKER_CONTEXT, "run", "-d", "--rm", "--name", name,
              "-p", f"127.0.0.1:{port}:6379", "redis:7-alpine"],
             check=False, capture_output=True, text=True, timeout=120,
         )
@@ -58,7 +59,7 @@ def redis_url() -> Iterator[str]:
             time.sleep(0.2)
         yield f"redis://127.0.0.1:{port}/0"
     finally:
-        subprocess.run(["docker", "--context", "lighter", "stop", "-t", "1", name], check=False, capture_output=True)
+        subprocess.run(["docker", "--context", DOCKER_CONTEXT, "stop", "-t", "1", name], check=False, capture_output=True)
 
 
 @asynccontextmanager
