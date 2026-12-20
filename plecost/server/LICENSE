@@ -1,25 +1,32 @@
 
-Plecost Server License 1.0
+Plecost Server License 1.1
 
 Copyright (c) Daniel Alfocea (daniel@danielalfocea.com). All rights reserved except as stated below.
 
-1. Scope. This license covers the software in the `plecost/server/` directory of Plecost and the `plecost-server` command (the "Server"). The rest of Plecost, including the `plecost` command-line tool and the Python library, remains under the PolyForm Shield License 1.0.0. Using the Server also requires complying with that license.
+1. Scope. This license covers the software in the `plecost/server/` directory of Plecost and the `plecost-server` command (the "Server"). The rest of Plecost, including the `plecost` command-line tool and the Python library, remains under the PolyForm Shield License 1.0.0. The Server runs on that library, so using the Server also requires complying with that license.
 
-2. Free internal use. An organization may install and run the Server without charge only if all of these are true:
-   a. the Server runs on infrastructure that the organization owns or controls;
-   b. the Server is installed, configured and operated only by the organization's own employees;
-   c. the Server scans only websites that the organization owns or controls;
+2. Definitions. "Organization" means a legal entity together with the entities that control it, that it controls, or that are under common control with it ("control" meaning more than 50% ownership or the power to direct management). "Staff" means the Organization's employees, officers and owners. "Third party" means anyone who is not the Organization.
+
+3. Free internal use. An Organization may copy, install, run and modify the Server without charge only if all of these are true:
+   a. the Server runs on infrastructure that the Organization owns or controls (including cloud accounts in its name);
+   b. the Server is installed, configured and operated only by its Staff;
+   c. the Server scans only websites that the Organization owns or controls;
    d. no third party can launch scans or receive results through the Server.
 
-3. Uses that require a commercial license. Any other use of the Server requires a separate commercial license from the licensor, whether or not anyone is charged for it. This includes, without limitation:
-   a. a consultancy, security firm, managed service provider, integrator or contractor installing, configuring or operating the Server for a client, including on the client's own infrastructure;
-   b. running the Server, inside one's own organization or anywhere else, to scan websites of clients or of any other third party;
+4. Uses that require a commercial license. Any other use of the Server requires a separate commercial license from the licensor, whether or not anyone is charged for it. This includes, without limitation:
+   a. a consultancy, security firm, managed service provider, integrator, contractor or freelancer installing, configuring or operating the Server for a client, including on the client's own infrastructure;
+   b. running the Server, inside one's own Organization or anywhere else, to scan websites of clients or of any other third party;
    c. offering the Server, or access to it or to its results, to third parties as a product or service, including hosted, managed or on-premises offerings, free or paid;
-   d. including the Server in another product or service.
+   d. including the Server, or a modified version of it, in another product or service.
 
-4. The command-line tool is not affected. Security professionals and consultancies may keep using the `plecost` command-line tool and the library for paid audits and pentests under the PolyForm Shield License 1.0.0.
+5. Distribution. Anyone may copy and redistribute the Server's source code and the official container images, modified or not, provided this license and the copyright notice stay with every copy and modified files say that they were changed. Redistribution grants no extra rights: whoever receives a copy is bound by sections 3 and 4.
 
-5. Other terms. No warranty and no liability, as in the PolyForm Shield License 1.0.0. Any breach terminates this license automatically.
+6. The command-line tool is not affected. Security professionals and consultancies may keep using the `plecost` command-line tool and the library for paid audits and pentests under the PolyForm Shield License 1.0.0.
 
-6. Commercial licenses: daniel@danielalfocea.com.
+7. No warranty. The Server is provided "as is", without warranty of any kind, and the licensor is not liable for any damages arising from its use, to the extent the law allows.
 
+8. Termination. If you break this license, it ends for you. If you stop the use that breaks it and, where needed, obtain a commercial license within 32 days of receiving written notice from the licensor, your license is reinstated, once. A second breach ends it for good.
+
+9. Governing law. This license is governed by Spanish law. The courts of Madrid (Spain) have jurisdiction, unless the law requires otherwise.
+
+10. Commercial licenses: daniel@danielalfocea.com.

@@ -19,7 +19,7 @@ def test_wheel_ships_server_license() -> None:
             assert "plecost/server/LICENSE" in names
             meta = next(n for n in names if n.endswith("METADATA"))
             text = zf.read(meta).decode()
-        assert "LicenseRef-Plecost-Server-1.0" in text
+        assert "LicenseRef-Plecost-Server-1.1" in text
         assert "Provides-Extra: server" in text
     finally:
         shutil.rmtree(out, ignore_errors=True)
