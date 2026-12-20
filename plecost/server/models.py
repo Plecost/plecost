@@ -6,9 +6,10 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field
 
 from plecost.models import ScanOptions
+from plecost.server.report_model import ScanReport
 
 MAX_RESPONSE_BYTES_CEILING = 16 * 1024 * 1024
 MAX_WORDLIST_SIZE = 10_000  # above the full lists (about 5,000 plugins, 1,000 themes)
@@ -122,7 +123,7 @@ class ScanState(BaseModel):
     finished_at: datetime | None = Field(None, description="When it ended.")
     progress: ScanProgress | None = Field(None, description="Live progress.")
     error: str | None = Field(None, description="Failure reason, if any.")
-    result: JsonValue | None = Field(None, description="Scan report once done.")  # T8 switches this to ScanReport
+    result: ScanReport | None = Field(None, description="Scan report once done.")
 
 
 class Stats(BaseModel):

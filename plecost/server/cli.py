@@ -7,11 +7,12 @@ import importlib
 import logging
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Annotated
 
 import typer
+import uvicorn
 
+from plecost.server.app import create_app
 from plecost.server.settings import ApiSettings, WorkerSettings
 from plecost.server.tasks import build_worker
 
@@ -100,14 +101,6 @@ def _fail(message: str) -> typer.Exit:
     return typer.Exit(2)
 
 
-def _load_module(name: str) -> ModuleType:
-    """Import a module written by a later task; a clear failure while it does not exist."""
-    try:
-        return importlib.import_module(name)
-    except ImportError as exc:
-        raise _fail(f"{name} is not available: {exc}") from exc
-
-
 @app.command()
 def api(
     redis_url: RedisUrl = "redis://localhost:6379",
@@ -172,10 +165,7 @@ def api(
         )
     except ValueError as exc:
         raise _fail(str(exc)) from exc
-    import uvicorn
-
-    asgi_app = _load_module("plecost.server.app").create_app(settings)
-    uvicorn.run(asgi_app, host=settings.host, port=settings.port)
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
 
 
 async def _ping(redis_url: str) -> None:
