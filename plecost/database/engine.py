@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 from typing import Any
 from uuid import uuid4
 
@@ -37,6 +38,10 @@ def make_engine(db_url: str) -> AsyncEngine:
         # AC-2: pool_pre_ping detects stale PostgreSQL connections before use
         kwargs["pool_pre_ping"] = True
         if "+asyncpg" in db_url:
+            if importlib.util.find_spec("asyncpg") is None:
+                raise ModuleNotFoundError(
+                    'A PostgreSQL CVE database needs asyncpg: pip install "plecost[postgres]"', name="asyncpg"
+                )
             # PgBouncer transaction pooling: no prepared statements (SQLAlchemy's documented recipe)
             kwargs["connect_args"] = {
                 "statement_cache_size": 0,
