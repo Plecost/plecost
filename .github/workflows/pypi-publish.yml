@@ -1,8 +1,8 @@
 name: Publish to PyPI
 
+# Releases are published from a local machine for now; run this by hand only if that changes.
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
