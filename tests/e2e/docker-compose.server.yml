@@ -1,0 +1,103 @@
+# E2E stack: redis (AUTH) + plecost api + two workers + the DVWP lab (copied from tests/dvwp).
+# Run through tests/e2e/conftest.py, which sets the project name and the E2E_* variables.
+# The lab site URL is http://wordpress (setup.sh is patched on the fly) so workers reach it on the compose network.
+
+x-plecost: &plecost
+  build:
+    context: ../..
+  entrypoint: ["plecost-server"]
+  restart: "no"
+  environment: &plecost-env
+    PLECOST_SIGNING_SECRET: ${E2E_SECRET}
+    PLECOST_REDIS_URL: redis://:${E2E_REDIS_PASSWORD}@redis:6379
+    PLECOST_IDLE_TIMEOUT: "20"
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${E2E_REDIS_PASSWORD}"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${E2E_REDIS_PASSWORD}
+
+  api:
+    <<: *plecost
+    command: ["api", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *plecost-env
+      PLECOST_API_TOKEN: ${E2E_TOKEN}
+    ports:
+      - "127.0.0.1::8000"
+
+  worker1:
+    <<: *plecost
+    command: ["worker", "--max-scans", "1", "--allow-private-networks"]
+
+  worker2:
+    <<: *plecost
+    command: ["worker", "--max-scans", "1", "--allow-private-networks"]
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: wordpress
+      MYSQL_USER: wordpress
+      MYSQL_PASSWORD: wordpress
+      MYSQL_ROOT_PASSWORD: rootpassword
+    volumes:
+      - lab_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "wordpress", "-pwordpress"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  wordpress:
+    image: wordpress:6.6
+    environment:
+      WORDPRESS_DB_HOST: mysql
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+    volumes:
+      - lab_wp:/var/www/html
+    ports:
+      - "127.0.0.1::80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/wp-login.php"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  wpcli:
+    image: wordpress:cli
+    restart: "no"
+    user: "33:33"
+    depends_on:
+      wordpress:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: mysql
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      WP_CLI_CACHE_DIR: /tmp/wp-cli-cache
+    volumes:
+      - lab_wp:/var/www/html
+      - ../dvwp/setup.sh:/setup.sh:ro
+    entrypoint: ["sh", "-c", "sed 's#http://localhost:8765#http://wordpress#' /setup.sh > /tmp/setup.sh && sh /tmp/setup.sh"]
+
+volumes:
+  lab_wp:
+  lab_mysql:
