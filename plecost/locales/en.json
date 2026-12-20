@@ -376,6 +376,11 @@
       "description": "A WAF or CDN was detected. Some findings may be incomplete.",
       "remediation": "No action needed. WAF is a positive security control."
     },
+    "pc_waf_002": {
+      "title": "Requests blocked by a WAF",
+      "description": "Some probes were answered with a WAF block page (HTTP 403), so coverage is reduced and some checks may be false negatives.",
+      "remediation": "Allow-list the scanner's IP in the WAF for the audit, or rescan from inside the perimeter."
+    },
     "pc_auth_001": {
       "title": "Successful authentication",
       "description": "Successfully authenticated with provided credentials.",

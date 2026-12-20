@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import random
+import re
 import socket
 import urllib.request
 import zlib
@@ -145,6 +146,13 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+# Block pages of a WAF or front proxy: the nginx default 403 page (what ModSecurity + OWASP CRS on nginx
+# returns; its audit log shows an empty body, the page is nginx's own) or an explicit block message.
+# Apache's own 403 ("Apache/x Server at") does not match, so origin directory 403s are not counted.
+# shortcut: an nginx origin's own 403s match too, tell them apart only if that FP shows up.
+_WAF_BLOCK_RE = re.compile(rb"<center>\s*nginx|mod_?security|request blocked|access denied|blocked by", re.I)
+
+
 class PlecostHTTPClient:
     def __init__(self, opts: ScanOptions) -> None:
         self._opts = opts
@@ -177,6 +185,7 @@ class PlecostHTTPClient:
             headers={"user-agent": ua, "accept-encoding": "gzip, deflate"},
             follow_redirects=False,  # redirects are followed in _request, capped and guarded
         )
+        self.waf_blocks = 0  # 403 responses with a front-proxy/WAF block page (the pre-flight 403 aborts the scan)
         self.blocked: dict[str, str] = {}  # host -> url of the first refused request (read by the scheduler)
         self.out_of_scope: dict[str, str] = {}  # host -> url of the first request refused by --scope
         # Request shaping. User headers go only to the target host or --scope hosts; Host, SNI and
@@ -262,6 +271,10 @@ class PlecostHTTPClient:
     async def _stealth_delay(self) -> None:
         if self._opts.stealth:
             await asyncio.sleep(random.uniform(0.5, 2.0))
+
+    def _count_waf_block(self, r: httpx.Response) -> None:
+        if r.status_code == 403 and _WAF_BLOCK_RE.search(r.content[:4096]):
+            self.waf_blocks += 1
 
     def _record_blocked(self, request: httpx.Request) -> None:
         if len(self.blocked) < MAX_BLOCKED_HOSTS:
@@ -356,12 +369,14 @@ class PlecostHTTPClient:
             try:
                 if cap is None:
                     await r.aread()
+                    self._count_waf_block(r)
                     return r
                 content, truncated = await self._read_body(r, cap)
             finally:
                 await r.aclose()
             r._content = content  # same state httpx's own aread() leaves behind
             r.extensions["plecost_truncated"] = truncated
+            self._count_waf_block(r)
             return r
         raise httpx.TooManyRedirects(f"exceeded {MAX_REDIRECTS} redirects", request=request)
 

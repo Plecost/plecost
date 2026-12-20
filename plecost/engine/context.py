@@ -73,6 +73,7 @@ class ScanContext:
         self.is_wordpress: bool = False
         self.wordpress_version: str | None = None
         self.waf_detected: str | None = None
+        self.waf_blocked_requests: int = 0
         self.blocked: bool = False
         self.woocommerce: WooCommerceInfo | None = None
         self.wp_ecommerce: WPECommerceInfo | None = None

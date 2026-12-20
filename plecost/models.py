@@ -327,6 +327,7 @@ class ScanResult:
     errors: list[ScanError] = field(default_factory=list)
     coverage: dict[str, ModuleCoverage] = field(default_factory=dict)
     timed_out: bool = False  # True when total_timeout cut the scan: result is partial
+    waf_blocked_requests: int = 0  # 403 responses that looked like WAF block pages (coverage reduced)
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-serializable dict (enums as values, datetimes as ISO strings)."""

@@ -150,6 +150,7 @@ class Scanner:
             magecart=ctx.magecart,
             cve_status=cve_status, cve_db_date=cve_db_date, cve_error=cve_error,
             errors=ctx.errors, coverage=ctx.coverage, timed_out=timed_out,
+            waf_blocked_requests=ctx.waf_blocked_requests,
         )
 
     async def _init_cve_store(
@@ -227,6 +228,7 @@ class Scanner:
             blocked = await self._check_access(ctx, http)
             if not blocked:
                 await scheduler.run(ctx, http)
+                self._note_waf_blocks(ctx, http)
             elif ctx._ssl_verify_failed:
                 # SSL verification failed — auto-retry without certificate verification
                 ctx.blocked = False
@@ -238,7 +240,29 @@ class Scanner:
                 blocked = await self._check_access(ctx, http)
                 if not blocked:
                     await scheduler.run(ctx, http)
+                    self._note_waf_blocks(ctx, http)
 
+    @staticmethod
+    def _note_waf_blocks(ctx: ScanContext, http: PlecostHTTPClient) -> None:
+        """Report WAF block pages seen during the scan: probes were denied, so coverage is reduced."""
+        n = http.waf_blocks
+        if not n:
+            return
+        ctx.waf_blocked_requests += n
+        ctx.waf_detected = ctx.waf_detected or "unidentified WAF (block pages)"
+        ctx.add_finding(Finding(
+            id="PC-WAF-002", remediation_id="REM-WAF-002",
+            title=f"{n} requests were blocked by a WAF; coverage is reduced",
+            severity=Severity.INFO,
+            description=(
+                f"{n} responses were HTTP 403 with a WAF or front-proxy block page. The probes they answered "
+                "were denied, so checks that depend on them (backups, webshells, restricted files) may be "
+                "false negatives."
+            ),
+            evidence={"blocked_requests": str(n)},
+            remediation="Allow-list the scanner's IP in the WAF for the audit, or rescan from inside the perimeter.",
+            references=[], cvss_score=None, module="waf",
+        ))
     async def _check_access(self, ctx: ScanContext, http: PlecostHTTPClient) -> bool:
         """Pre-flight: probe the target URL. Returns True (blocked) if access is denied."""
         import httpx as _httpx

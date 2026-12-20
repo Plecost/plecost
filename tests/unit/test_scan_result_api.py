@@ -32,3 +32,10 @@ def test_to_dict_is_json_serializable():
     assert d["findings"][0]["severity"] == "HIGH"
     assert d["timestamp"] == "2026-01-01T00:00:00"
     assert d["errors"] == [] and d["coverage"] == {} and d["timed_out"] is False
+
+
+def test_waf_blocked_requests_defaults_to_zero_in_dict():
+    r = ScanResult(scan_id="1", url="u", timestamp=datetime(2026, 1, 1), duration_seconds=1.0,
+                   is_wordpress=True, wordpress_version=None, plugins=[], themes=[], users=[],
+                   waf_detected=None, findings=[], summary=ScanSummary())
+    assert r.to_dict()["waf_blocked_requests"] == 0

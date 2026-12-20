@@ -29,7 +29,7 @@ Brute force runs only with `--brute-force` (plus `--brute-force-defaults` and/or
 ## Read the output
 
 - With a non-terminal `--format` and no `-o`, stdout is only the document; messages go to stderr. Parse stdout directly.
-- `json`: one object per target (an array for several targets). Main keys: `url`, `is_wordpress`, `wordpress_version`, `plugins[]`, `themes[]`, `users[]`, `findings[]`, `summary`, `blocked`, `cve_status`, `cve_db_date`, `errors[]`, `coverage{}`, `timed_out`.
+- `json`: one object per target (an array for several targets). Main keys: `url`, `is_wordpress`, `wordpress_version`, `plugins[]`, `themes[]`, `users[]`, `findings[]`, `summary`, `blocked`, `cve_status`, `cve_db_date`, `errors[]`, `coverage{}`, `timed_out`, `waf_blocked_requests` (403 block pages from a WAF; >0 means probes were denied and coverage is reduced, reported as PC-WAF-002; the scan still counts as complete, exit code 3 is not used).
 - A finding has: `id`, `severity` (CRITICAL, HIGH, MEDIUM, LOW, INFO), `title`, `description`, `remediation`, `evidence{}`, `module`, `category`, plus for CVEs `cve_id`, `cvss`, `kev`, `epss`, `has_exploit`, `exploit_refs[]`, `component`, `installed_version`, `affected_range`, `fixed_version`.
 - `jsonl`: one JSON object per target per line. `csv`: one row per finding. `sarif`: SARIF 2.1.0, one run per fully scanned target, at most 20 targets per file.
 - Schemas and real samples: docs/output-formats.md. Full JSON reference: docs/json-output-format.md.
