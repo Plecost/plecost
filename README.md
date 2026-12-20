@@ -369,6 +369,8 @@ Every reported CVE was checked against the installed version using WPVulnerabili
 | Core version identified | Yes | Yes | No | No | Yes | No | No |
 | Plugins reported that are not installed, behind the WAF | **0** | **0** | 0 | 7 | 0 | 2 | 1 |
 
+Behind the WAF, ModSecurity denied 83 Plecost requests in fast mode. Plecost counts those blocks and reports them as `PC-WAF-002`, so a reader knows coverage was reduced (verified against the real CRS 403 page: 93 of 93 counted, and 0 false counts on an nginx origin without a WAF).
+
 ### Where Plecost is weaker
 
 - Request volume: deep mode sends about 8,000 to 11,000 requests per site. Fast mode (about 660 to 1,030) is close to Nuclei; WPProbe stealthy and WPScan default send a few dozen but find far less.
