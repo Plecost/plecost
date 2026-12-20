@@ -3,18 +3,27 @@
 
 # Plecost
 
-Black-box WordPress security scanner: a CLI and an async Python library that finds exposed files, vulnerable plugins and themes, and signs of compromise, without credentials on the target.
+Black-box WordPress security scanner for auditors, pentesters, site owners and CI pipelines: a CLI and an async Python library that finds exposed files, vulnerable plugins and themes, and signs of compromise, without credentials on the target.
 
 [![CI](https://github.com/Plecost/plecost/actions/workflows/ci.yml/badge.svg)](https://github.com/Plecost/plecost/actions)
 [![PyPI](https://img.shields.io/pypi/v/plecost.svg)](https://pypi.org/project/plecost/)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://python.org)
+[![Python 3.12 to 3.15](https://img.shields.io/badge/python-3.12%20to%203.15-blue.svg)](https://python.org)
 [![License: PolyForm Shield](https://img.shields.io/badge/License-PolyForm%20Shield%201.0-lightgrey)](https://polyformproject.org/licenses/shield/1.0.0/)
 
-[Install](#install) · [First run](#first-run) · [CI](#run-it-in-ci) · [Modules](#scan-modules) · [CVE database](#cve-database) · [Library](#use-it-as-a-library) · [Compare](#how-plecost-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Try online](#try-plecost-online) · [Support](#support)
+[Why](#why-plecost) · [Install](#install) · [First scan](#first-scan-in-one-minute) · [Guides](#guides) · [CI](#in-ci) · [Library](#as-a-library) · [Compare](#how-it-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Try online](#try-plecost-online) · [Support](#support)
 
 </div>
 
-## What it does, and what it does not
+<!-- DEMO-GIF -->
+
+## Why Plecost
+
+A WordPress site is mostly other people's code: a core, a theme and a dozen plugins, each with its own history of vulnerabilities. Most break-ins use a known flaw in an outdated plugin, an exposed `wp-config.php` or backup, or a webshell left by an earlier break-in. You can see all of that from the outside, over HTTP, without a login. Plecost does that check and tells you what it found and how to fix it.
+
+- **Auditors and pentesters**: a scan of one site or a list of sites in minutes, with the evidence URL for every finding and reports in JSON, SARIF or CSV.
+- **Site owners and agencies**: run it against your own sites, read the findings in order of severity, follow the remediation text of each one.
+- **CI and monitoring**: one command, a SARIF report for GitHub code scanning and an exit code a pipeline can gate on.
+- **Developers**: an async Python library with the same engine, progress callbacks and typed results.
 
 It does:
 
@@ -34,9 +43,11 @@ It does not:
 
 Network access outside the target: `update-db` downloads from GitHub, EPSS and CISA. A scan queries `api.wordpress.org` for the closed-plugin check (plugin slugs only, never the target host) and, in authenticated scans, for core checksums. The closed-plugin check can be turned off with `--module-option plugins:wporg_check=false`.
 
+Only scan sites you are authorized to test.
+
 ## Install
 
-Python 3.12 or newer.
+Python 3.12, 3.13, 3.14 or 3.15. The unit and contract suites pass on each of them, and CI runs the same four.
 
 ```bash
 pip install plecost                 # SQLite CVE database
@@ -44,65 +55,14 @@ pip install "plecost[postgres]"     # adds asyncpg for a PostgreSQL CVE database
 pip install "plecost[fast]"         # adds uvloop (used automatically when installed)
 ```
 
-From source:
+From source (this is version 4.10):
 
 ```bash
 git clone https://github.com/Plecost/plecost && cd plecost
 pip install -e ".[dev]"
 ```
 
-The CVE database is a separate download, once, then kept current with `plecost update-db` (see [CVE database](#cve-database)).
-
-## First run
-
-```bash
-plecost update-db
-plecost scan https://target.example -v
-```
-
-Fast mode is the default: the 250 most installed plugins and 50 most installed themes are probed. `--deep` probes the whole wordlist (about 5,000 plugins and 1,000 themes) and enables the active webshell confirmation.
-
-The output below is real, from `plecost scan https://example.com --modules fingerprint,misconfigs` against a mocked site that serves a generator tag and a readable `wp-config.php` (header and detail panels trimmed):
-
-```console
-      Summary
-┏━━━━━━━━━━┳━━━━━━━┓
-┃ Severity ┃ Count ┃
-┡━━━━━━━━━━╇━━━━━━━┩
-│ CRITICAL │     1 │
-│ HIGH     │     0 │
-│ MEDIUM   │     0 │
-│ LOW      │     1 │
-│ INFO     │     0 │
-└──────────┴───────┘
-┏━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━┓
-┃ ID          ┃ Severity ┃ Title                               ┃ Module      ┃
-┡━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━┩
-│ PC-MCFG-001 │ CRITICAL │ wp-config.php is publicly           │ misconfigs  │
-│             │          │ accessible                          │             │
-│ PC-WP-001   │ LOW      │ WordPress version disclosed via     │ fingerprint │
-│             │          │ meta generator tag                  │             │
-└─────────────┴──────────┴─────────────────────────────────────┴─────────────┘
-```
-
-The command exits 1 because of the CRITICAL finding (see [exit codes](#exit-codes)). Ask about any ID:
-
-```bash
-plecost explain PC-MCFG-001
-```
-
-More examples:
-
-```bash
-plecost scan https://target.example --deep -v          # full wordlist
-plecost scan https://target.example --force            # scan even if WordPress is not detected
-plecost scan -T urls.txt --format json -o report.json  # many targets, one file
-plecost scan https://target.example --quiet            # terminal shows only HIGH and CRITICAL
-plecost scan https://target.example --modules fingerprint,plugins,cves
-plecost scan https://target.example --skip-modules ssl_tls,webshells
-```
-
-## Docker
+Docker:
 
 ```bash
 docker build -t plecost .
@@ -110,18 +70,137 @@ docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost update-db
 docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost scan https://target.example
 ```
 
-The entrypoint is `plecost`, so everything after the image name is a normal Plecost command. The volume keeps the CVE database between runs.
+The entrypoint is `plecost`, so everything after the image name is a normal Plecost command, and the volume keeps the CVE database between runs. The image is built on `python:3.13-slim`.
 
-## Run it in CI
+Status on 2026-12-20: PyPI has release 4.8.0; version 4.10 is in this repository and is not published yet. The first signed CVE database release (the `db-patches` release that `update-db` downloads) is not published yet either; until it is, build from source and read [docs/cve-database.md](docs/cve-database.md). Without a database a scan still runs, with no CVE findings (`cve_status` is `unavailable`).
 
-`--format sarif` plus `--fail-on` is the whole integration. Ready-made GitHub Actions and GitLab jobs are in [docs/ci.md](docs/ci.md).
+## First scan in one minute
+
+```bash
+plecost update-db                          # once: downloads the CVE database
+plecost scan https://target.example        # fast mode (7 s on the lab site below)
+```
+
+Fast mode is the default: it probes the 250 most installed plugins and the 50 most installed themes, and runs every other check. A sample of the report, rendered from a real scan of a deliberately vulnerable lab site (WordPress 6.6.2, 14 vulnerable plugins; trimmed, `...` marks the cuts):
+
+```console
+╭────────────────────────────────── Plecost v4.10.0 Scan Report ───────────────────────────────────╮
+│ URL: http://localhost:18766                                                                      │
+│ Scan ID: 5c2ba140-a8ae-4f06-8881-01ab5d442250                                                    │
+│ Timestamp: 2026-12-20T15:56:31.873453                                                            │
+│ Duration: 5.72s                                                                                  │
+│ WordPress: Yes                                                                                   │
+│ WP Version: 6.6.2                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+      Summary       
+┏━━━━━━━━━━┳━━━━━━━┓
+┃ Severity ┃ Count ┃
+┡━━━━━━━━━━╇━━━━━━━┩
+│ CRITICAL │    34 │
+│ HIGH     │    84 │
+│ MEDIUM   │   241 │
+│ LOW      │    34 │
+│ INFO     │    10 │
+└──────────┴───────┘
+                   Detected Plugins                   
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┓
+┃ Slug                       ┃ Version  ┃ Known CVEs ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━┩
+│ woocommerce                │ 5.0.0    │         28 │
+│ contact-form-7             │ 5.3.1    │          7 │
+│ easy-digital-downloads     │ 2.11.5   │         39 │
+│ give                       │ 2.10.3   │        111 │
+│ wordfence                  │ 7.5.0    │          1 │
+│ elementor                  │ 3.1.2    │         48 │
+...
+Findings
+  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads
+  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads
+  PC-XMLRPC-005     HIGH      XML-RPC Brute-Force Protection Missing
+  PC-XMLRPC-002     HIGH      XML-RPC pingback.ping enabled (DoS amplification)
+  PC-WPH-001        MEDIUM    WordPress version is outdated
+  PC-HDR-001        MEDIUM    Missing Strict-Transport-Security (HSTS) header
+  ...
+loginizer 1.6.3 - CVEs: 7
+  CVE-2020-27615    CRITICAL  CVSS 9.8  n/a < 1.6.4 (CVE-2020-27615)  fixed in 1.6.4
+  CVE-2022-45079    HIGH      CVSS 8.8  Loginizer < 1.7.6 - Cross-Site Request Fo...  fixed in 1.7.6
+  CVE-2024-10097    HIGH      CVSS 8.1  Loginizer < 1.9.3 (CVE-2024-10097)  fixed in 1.9.3
+  ...
+Full details: plecost explain <ID>, -v, or --format json
+```
+
+How to read it:
+
+- **Summary**: findings per severity. The default report lists every finding on one line; `--quiet` keeps only HIGH and CRITICAL; `-v` adds live progress and the full detail of each finding (see [output levels](docs/usage.md#output-levels)).
+- **Detected plugins and themes**: slug, version, and how many known CVEs match that version.
+- **Findings**: one line per finding with its ID, severity and title. CVEs are grouped under the component they affect, with the version that fixes them.
+- **Exit code**: 1 if any finding is HIGH or CRITICAL, 0 if not, 3 if the site could not be fully scanned (see [exit codes](#exit-codes)).
+
+Ask about any ID, or get the whole report as data:
+
+```bash
+plecost explain PC-WSH-100                           # what it is and how to fix it
+plecost scan https://target.example --format json -o report.json
+```
+
+An empty report is not a clean bill of health. Check `blocked`, `timed_out`, `errors` and `coverage` in the JSON: a module that failed, was skipped or timed out is listed there.
+
+## Guides
+
+Each guide is short here and complete in [docs/usage.md](docs/usage.md).
+
+### Fast or deep, and how many requests
+
+| Mode | Flag | Plugins / themes probed by name | Requests on the lab site |
+|------|------|---------------------------------|--------------------------|
+| Fast (default) | - | 250 / 50 most installed | 763 |
+| Deep | `--deep` | whole wordlist (about 5,000 / 1,000) | 8,097 |
+
+Deep also sends the POST probe for China Chopper. Tune the volume instead of choosing one of the two:
+
+```bash
+plecost scan https://target.example --plugins 500 --themes 100     # top 500 plugins, top 100 themes
+plecost scan https://target.example --plugin-list woocommerce,elementor     # or @my-slugs.txt, one slug per line
+plecost scan https://target.example --modules fingerprint,plugins,cves --rate-limit 5 --concurrency 4
+plecost scan https://target.example --max-duration 120             # partial result after 2 minutes
+```
+
+`--rate-limit` is requests per second for the whole scan. After a scan, `requests_by_module` (JSON output, or `-v`) says which module sent how many requests, so you know what to skip. See [Tuning request volume](docs/usage.md#tuning-request-volume).
+
+### Staging, logins and virtual hosts
+
+```bash
+PLECOST_HTTP_AUTH='user:pass' plecost scan https://staging.example.com        # Basic auth
+plecost scan https://staging.example.com --cookie 'session=abc' -H 'X-Token: xyz'
+plecost scan https://203.0.113.10 --vhost www.example.com --no-verify-ssl     # by IP, real Host header
+plecost scan https://www.example.com --scope '*.cdn.example.com'              # extra hosts a request may reach
+plecost scan https://www.example.com -u admin -p 'secret'                     # authenticated checks
+```
+
+Cookies and Basic auth go only to the target host. Details in [Authenticated and staging targets](docs/usage.md#authenticated-and-staging-targets).
+
+### Behind a WAF
+
+If a WAF answers 403 to the probes, coverage is reduced and some checks can be false negatives. Plecost counts the WAF block pages it recognizes and reports `PC-WAF-002` with the number (`waf_blocked_requests` in the JSON). Ask the owner to allow-list your IP, pass an accepted header with `-H`, or slow down with `--rate-limit`. See [Behind a WAF](docs/usage.md#behind-a-waf).
+
+### Many sites
+
+```bash
+plecost scan -T urls.txt --format json -o report.json    # one URL per line, # comments allowed
+```
+
+### In CI
+
+`--format sarif` plus `--fail-on` is the whole integration:
 
 ```bash
 plecost update-db
 plecost scan https://target.example --format sarif -o plecost.sarif --fail-on high
 ```
 
-### Exit codes
+Ready-made GitHub Actions and GitLab jobs, caching the database, and the SARIF rules are in [docs/ci.md](docs/ci.md).
+
+#### Exit codes
 
 | Code | Meaning |
 |------|---------|
@@ -133,186 +212,23 @@ plecost scan https://target.example --format sarif -o plecost.sarif --fail-on hi
 
 `--fail-on` takes `critical`, `high`, `medium`, `low`, `info` or `none` (never exit 1).
 
-## Command reference
+### The CVE database
 
-| Command | What it does |
-|---------|--------------|
-| `plecost scan [URL]` | Scan one target, or many with `-T FILE` (one URL per line, `#` comments allowed) |
-| `plecost update-db` | Download and apply CVE database patches |
-| `plecost db-status` | Show the local database state (`--json` for machines) |
-| `plecost explain ID` | Description, severity and remediation of a finding ID |
-| `plecost modules list` | List scan modules and their dependencies |
+`plecost update-db` downloads a full snapshot the first time and only the missing daily patches afterwards. `plecost db-status` shows what you have (`--json` for machines). The index is signed (Ed25519) and `update-db` fails closed on a bad or missing signature. SQLite by default, PostgreSQL with `--db-url postgresql+asyncpg://...`. Sources, storage and the signed index: [docs/cve-database.md](docs/cve-database.md).
 
-`plecost explain` covers a catalog of 135 finding IDs (`len(plecost.get_catalog())`).
+### Output formats
 
-### `scan` options
+`--format terminal|json|jsonl|sarif|csv`, with `-o FILE`. With a machine format and no `-o`, stdout holds only the document; progress and warnings go to stderr. Schemas and real samples: [docs/output-formats.md](docs/output-formats.md); full JSON reference: [docs/json-output-format.md](docs/json-output-format.md).
 
-| Group | Flags |
-|-------|-------|
-| Target | `URL`, `-T/--targets`, `--force`, `--scope`, `--vhost` |
-| Output | `--format terminal\|json\|jsonl\|sarif\|csv`, `-o/--output`, `--quiet`, `-v/--verbose`, `-L/--lang` |
-| Exit status | `--fail-on` |
-| Depth | `--deep`, `--modules`, `--skip-modules`, `--module-option MODULE:KEY=VALUE`, `--max-duration` |
-| Wordlists | `--plugins N`, `--themes N`, `--plugin-list a,b\|@FILE`, `--theme-list a,b\|@FILE` (see [Tuning request volume](#tuning-request-volume)) |
-| Pace | `--concurrency` (default 10), `--timeout` (default 10 s), `--rate-limit` (requests per second), `--stealth`, `--aggressive` (concurrency 50) |
-| Request shaping | `-H/--header "Name: value"` (repeatable), `--cookie`, `--http-auth USER:PASS`, `--user-agent`, `--random-user-agent`, `--proxy`, `--verify-ssl/--no-verify-ssl`, `--follow-redirects/--no-follow-redirects` |
-| Authenticated scan | `-u/--user`, `-p/--password` |
-| Brute force | `--brute-force`, `--brute-force-defaults`, `--brute-force-wordlist`, `--brute-force-combine`, `--brute-force-resume`, `--brute-force-multicall` |
-| CVE database | `--db-url` |
+### Finding IDs and `explain`
 
-Request shaping notes:
+Every finding has a permanent ID, `PC-<MODULE>-<NNN>` (for example `PC-MCFG-001`, `PC-CVE-<CVE-ID>`), and a remediation ID `REM-<MODULE>-<NNN>`. `plecost explain ID` prints the description, severity and remediation of any of the 136 catalogued IDs; `plecost.get_catalog()` returns the same data.
 
-- `--cookie` is sent only to the target host. `--http-auth` and `user:pass@` in the URL become a Basic `Authorization` header that is kept only on requests to the target; any other `Authorization` header is dropped on anonymous probes.
-- `--vhost` sets the `Host` header for the target (to scan by IP behind a virtual host).
-- `--scope "*.cdn.example.com,static.example.com"` adds hosts that requests may reach; with it set, a request outside the target and the list is refused.
-- `--rate-limit` is a ceiling for the whole scan, all modules combined.
-- Headers with CR/LF/NUL, invalid names, `Content-Length`, `Transfer-Encoding` or `Connection` are rejected with exit 2.
+### Modules and brute force
 
-### Tuning request volume
+27 modules (`plecost modules list`). `--modules a,b` runs only those, `--skip-modules a,b` removes some. The table, the webshell detectors and their wordlists are in [docs/modules.md](docs/modules.md). Login brute force is off unless you pass `--brute-force` ([guide](docs/usage.md#brute-force)).
 
-Every knob below is a `ScanOptions` field too, so the library and the CLI do the same thing.
-
-| Goal | CLI | Library (`ScanOptions(...)`) |
-|------|-----|------------------------------|
-| Probe the N most installed plugins / themes (N >= 0, fast and deep) | `--plugins N`, `--themes N` | `plugin_wordlist_size=N`, `theme_wordlist_size=N` |
-| Probe exactly these slugs, in this order, instead of the wordlist | `--plugin-list a,b` or `@file`, `--theme-list ...` | `plugin_slugs=["a", "b"]`, `theme_slugs=[...]` |
-| Run only some modules | `--modules a,b`, `--skip-modules a,b` | `modules=[...]`, `skip_modules=[...]` |
-| Cap the request rate (all modules) | `--rate-limit 5` | `rate_limit=5.0` |
-| Parallel requests | `--concurrency N` | `concurrency=N` |
-| Stop after N seconds, partial result | `--max-duration N` | `total_timeout=N` |
-| Module settings | `--module-option plugins:wporg_check=false` | `module_options={"plugins": {"wporg_check": "false"}}` |
-
-Slugs are validated (letters, digits, `.`, `_`, `-`); a bad slug exits 2 on the CLI and raises `ValueError` in the library. `@file` holds one slug per line, `#` comments allowed. Explicit slugs work even when the CVE database is missing; passive detection still runs.
-
-Worked example, a deep scan of 3 plugins at 5 requests per second:
-
-```bash
-plecost scan https://target.example --deep --plugins 3 --rate-limit 5 --modules fingerprint,plugins --format json
-```
-
-```python
-opts = ScanOptions(url="https://target.example", deep=True, plugin_wordlist_size=3,
-                   rate_limit=5.0, modules=["fingerprint", "plugins"])
-result = await Scanner(opts).run()
-print(result.requests_by_module)   # e.g. {"pre-flight": 1, "fingerprint": 4, "plugins": 12}
-```
-
-`requests_by_module` counts every request sent to the target, per module (each redirect hop counts; the `core` key is traffic outside any module). The values add up to the total. It is in the JSON output, and `-v` prints it after the scan. WordPress.org lookups made by the plugins module are not counted, they do not go to the target.
-
-### Environment variables
-
-| Variable | Used by |
-|----------|---------|
-| `PLECOST_DB_URL` | `scan`, `update-db`, `db-status` |
-| `PLECOST_TIMEOUT` | `scan` |
-| `PLECOST_OUTPUT` | `scan` |
-| `PLECOST_LANG` | all commands (`en`, `es`) |
-| `PLECOST_HTTP_AUTH` | `scan` (`USER:PASS`) |
-| `GITHUB_TOKEN` | `update-db` (avoids download rate limits) |
-| `PLECOST_DB_ALLOW_UNSIGNED` | `update-db` (see [signed index](#signed-index)) |
-
-## Output formats
-
-| Format | Use it for | Stdout when no `-o` |
-|--------|-----------|---------------------|
-| `terminal` | People (default). With `-o`, also saves JSON | Rich report |
-| `json` | Scripts. One object for one target, an array for several | Document |
-| `jsonl` | Streams and log pipelines: one compact object per target per line | Document |
-| `sarif` | GitHub code scanning and other SARIF viewers (SARIF 2.1.0) | Document |
-| `csv` | Spreadsheets: one row per finding | Document |
-
-With a non-terminal format and no `-o`, stdout contains only the document; progress and warnings go to stderr. Field-by-field schemas, a real sample of each format and the SARIF limits are in [docs/output-formats.md](docs/output-formats.md). The full JSON reference is [docs/json-output-format.md](docs/json-output-format.md).
-
-SARIF notes: one run per fully scanned target, at most 20 targets per file (GitHub rejects more; the CLI exits 2 before scanning), and targets that were not fully scanned produce no run so an empty run cannot close their open alerts.
-
-## Scan modules
-
-`plecost modules list` prints this table from the code. A module runs after the ones it depends on; independent modules run concurrently. `--modules a,b` runs only those, `--skip-modules a,b` removes some.
-
-| Module | Depends on | What it does |
-|--------|-----------|--------------|
-| `fingerprint` | - | WordPress version, 9 methods |
-| `waf` | - | WAF/CDN detection |
-| `plugins` | fingerprint | Plugin enumeration: passive, wordlist, and REST namespaces (a plugin that hides its directory still advertises its `/wp-json/<namespace>`); flags plugins closed on wordpress.org (`wporg_status`) |
-| `themes` | fingerprint | Theme enumeration |
-| `users` | fingerprint | User enumeration: REST API, author archives, sitemaps, RSS, oEmbed, HTML |
-| `xmlrpc` | fingerprint | XML-RPC exposure (pingback, multicall) |
-| `rest_api` | fingerprint | REST API exposure and misconfigurations |
-| `misconfigs` | fingerprint | Exposed sensitive files (`wp-config.php` copies, logs, installers) |
-| `directory_listing` | fingerprint | Open directory listing |
-| `http_headers` | fingerprint | Missing security headers |
-| `ssl_tls` | fingerprint | TLS configuration |
-| `debug_exposure` | fingerprint | Debug mode and PHP exposure |
-| `content_analysis` | fingerprint | Card skimmers and hardcoded secrets in served pages |
-| `auth` | fingerprint | Authenticated checks (needs `--user` and `--password`) |
-| `cves` | plugins, themes | Match what was found against the CVE database |
-| `supply_chain` | - | Known backdoored plugin releases (`PC-SUP-001`), from `plecost/data/compromised_versions.json` |
-| `woocommerce` | fingerprint | WooCommerce detection, configuration, API exposure |
-| `wp_ecommerce` | fingerprint | WP eCommerce detection and checks |
-| `magecart` | fingerprint, woocommerce, wp_ecommerce | Card-skimming scripts on checkout pages |
-| `webshells` | - | Webshells and backdoors in `wp-content`; malware-campaign artifacts (`PC-MAL-001`) |
-| `brute_force` | users | Login brute force against `wp-login.php` (only with `--brute-force`) |
-| `brute` | - | Login brute force over XML-RPC (only with `--brute-force`) |
-| `timthumb` | - | TimThumb script (known RCE vector) |
-| `emergency_scripts` | - | Emergency admin scripts (authentication bypass risk) |
-| `wp_hardening` | - | WordPress version against the latest known release |
-| `backups` | fingerprint | Exposed `wp-config` copies, database dumps and backup folders (`PC-BKP-*`) |
-| `media` | fingerprint | Media library listed through the REST API (`PC-MED-001`) |
-
-A module that failed, was skipped or timed out is recorded in the result's `coverage` and `errors`, so an empty report is distinguishable from an incomplete scan.
-
-Module options: `--module-option MODULE:KEY=VALUE`, repeatable. Examples used by the code: `plugins:wporg_check=false`, `webshells:wordlist=extended`.
-
-### Webshells and malware
-
-Detectors (`webshells` module): known webshell paths, files dropped by documented malware campaigns, PHP in `wp-content/uploads`, PHP in `wp-content/mu-plugins`, response fingerprints, and fake-plugin REST routes. With `--user`/`--password` it also compares core files with the checksums from `api.wordpress.org`. All of them are GET existence probes confirmed by content. China Chopper answers `200` with an empty body, so a GET cannot prove it; only with `--deep` does Plecost send a POST nonce probe, and it reports only if the nonce comes back from PHP execution. Wordlist sizes: 147 paths in fast mode, 294 with `--deep`, 523 with `--module-option webshells:wordlist=extended`.
-
-### Brute force
-
-Off unless you pass `--brute-force`. It needs usernames found by the `users` module.
-
-```bash
-plecost scan https://target.example --brute-force --brute-force-defaults
-plecost scan https://target.example --brute-force --brute-force-wordlist passwords.txt --brute-force-combine
-plecost scan https://target.example --brute-force --brute-force-defaults --brute-force-resume state.json
-```
-
-- `--brute-force-defaults` uses the built-in list, `--brute-force-wordlist` an external file, `--brute-force-combine` both.
-- `--brute-force-resume FILE` writes progress to a JSON state file and continues from it on the next run.
-- `--brute-force-multicall` uses XML-RPC `system.multicall`, and only takes effect when the detected WordPress version is below 4.4; newer versions reject later logins in the same request.
-- Rate limiting by the target is detected and reported as its own finding (`PC-BRU-007`).
-
-Only run it against sites you are authorized to test.
-
-## CVE database
-
-Scans correlate software against a local database. Download it once, then update.
-
-```bash
-plecost update-db        # first run: full snapshot; later runs: only the missing daily patches
-plecost db-status        # vulnerabilities, last patch date, checksum (--json for machines)
-```
-
-- **Sources** (built by the sibling repo [plecost-db](https://github.com/Plecost/plecost-db)): NVD feeds, [WPVulnerability](https://www.wpvulnerability.net/) (CC0), and CISA KEV. `update-db` itself adds EPSS scores from FIRST. Findings carry `cve_id`, `cvss`, `kev`, `epss`, `has_exploit`, `exploit_refs` (public exploit references, at most 5), `affected_range` and `fixed_version`.
-- **Storage**: SQLite at `~/.plecost/db/plecost.db`, or PostgreSQL with `--db-url postgresql+asyncpg://...` (install `plecost[postgres]`). The PostgreSQL engine disables prepared statements, so it works through PgBouncer in transaction mode.
-- **Database URL**: `--db-url` or `PLECOST_DB_URL` on `scan`, `update-db` and `db-status`.
-- **Rate limits**: set `GITHUB_TOKEN` to avoid GitHub download limits.
-
-### Signed index
-
-`update-db` verifies `index.json.sig` (Ed25519, public keys pinned in `plecost/database/signing.py`) and fails closed: an invalid signature always fails the update. A missing signature fails too, unless you pass `--allow-unsigned` (or set `PLECOST_DB_ALLOW_UNSIGNED=1`).
-
-### Scan completeness
-
-If the database is missing or empty, the scan still runs and `cve_status` in the result is `unavailable` or `empty` (with `cve_error`). Library users can set `ScanOptions(require_cve_db=True)` to raise instead. `cve_db_date` records the last patch applied.
-
-## SSRF guard
-
-`ScanOptions(allow_private_networks=False)` refuses private, loopback and link-local destinations at connect time, on every redirect hop; a refusal is recorded as a `pre-flight` error of kind `blocked`. The CLI keeps the default (`True`), because scanning internal sites is a normal use. In this mode environment proxies are ignored. If you expose Plecost to untrusted users (scanning as a service), set it to `False` and read the `allow_private_networks` docstring in `plecost/models.py`.
-
-## Use it as a library
-
-`plecost.__all__` exports nine names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog`.
+### As a library
 
 ```python
 import asyncio
@@ -325,7 +241,7 @@ async def main() -> None:
         db_url="sqlite+aiosqlite:////tmp/plecost.db",
         modules=["fingerprint", "plugins", "cves"],  # None = all
     )
-    result = await Scanner(opts).run()
+    result = await Scanner(opts, on_finding=lambda f: print(f.id)).run()
     if result.blocked or result.timed_out:
         print("not fully scanned")
     for f in result.findings:
@@ -334,86 +250,40 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Notes:
+`plecost.__all__` exports nine names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog`. Everything the CLI can tune is a `ScanOptions` field. Callbacks, credentials, the SSRF guard for scanning as a service and `requests_by_module`: [docs/library.md](docs/library.md); the field table with the CLI flag of each is in [llms.txt](llms.txt).
 
-- `Scanner(opts).run()` returns a `ScanResult`; `Scanner(opts).run_many([urls])` scans several targets in turn.
-- Credentials are `ScanOptions(credentials=(user, password))`. Passing `user=`/`password=` raises `TypeError`.
-- `ScanOptions` field order is API: new fields are appended with defaults. Library use is silent unless you pass callbacks.
-- Tune volume with `plugin_wordlist_size`, `plugin_slugs`, `rate_limit`, `total_timeout` and friends; read `result.requests_by_module`. Table in [Tuning request volume](#tuning-request-volume), full field list in [docs/library.md](docs/library.md).
-- `result.to_dict()` and `result.to_json(path)` give the scan result as JSON (the CLI adds `findings_by_category`).
-- The library starts no threads. If you use the Rich `VerboseDisplay`, wrap `asyncio.run()` in `try/finally` and call `display.stop()`.
+## Command reference
 
-Progress callbacks, all optional:
+| Command | What it does |
+|---------|--------------|
+| `plecost scan [URL]` | Scan one target, or many with `-T FILE` |
+| `plecost update-db` | Download and apply CVE database patches |
+| `plecost db-status` | Show the local database state (`--json` for machines) |
+| `plecost explain ID` | Description, severity and remediation of a finding ID |
+| `plecost modules list` | List scan modules and their dependencies |
 
-```python
-Scanner(
-    opts,
-    on_module_start=lambda name: print("start", name),
-    on_module_done=lambda name: print("done", name),
-    on_finding=lambda f: print(f.id),
-    on_module_progress=lambda name, current, total: None,  # wordlist scans
-)
-```
+The `scan` flags, grouped, and the environment variables (`PLECOST_DB_URL`, `PLECOST_HTTP_AUTH`, `GITHUB_TOKEN`, ...): [docs/usage.md](docs/usage.md#scan-options). `plecost scan --help` is always the final word.
 
-`get_catalog()` returns the 135 finding IDs with their text, the same data `plecost explain` shows.
+## How it compares
 
-## Languages
+Plecost against WPScan, Nuclei and WPProbe on three local lab sites, measured on 2026-12-19 and 2026-12-20 with every tool run serially at its default settings and no brute force. WPScan ran without an API token. The lab has a WordPress with 14 deliberately vulnerable plugins and 5 planted webshells (DVWP), and a clean WordPress 7.2.
 
-Output text is available in English and Spanish: `--lang es`, `PLECOST_LANG=es`, or the system locale; English is the fallback. Finding IDs and JSON field names do not change.
+| | Plecost fast / deep | WPScan (no token) | Nuclei `wordpress` | WPProbe stealthy / bruteforce |
+|---|---|---|---|---|
+| Vulnerable plugins found, of 14 | 13 / 14 | 0 (9 in enum mode, stopped at 20 min) | 12 | 4 / 13 |
+| Plugins with exact version | 13 / 14 | 0 (9 in enum mode) | 11 | 3 / 12 |
+| CVE recall, of 382 confirmed | 88.2% / 99.0% | none, needs an API token | 1.0% | not scored / 57.3% |
+| CVE precision | 100% (a) | none | 100% | not scored / 99.5% |
+| Webshells found, of 5 planted | 5 / 5 | 0 | 0 | 0 / 0 |
+| False vulnerabilities on the clean site | 0 / 0 | 0 | 0 | 0 / 0 |
+| Plugins reported that are not installed | 0 / 0 | 0 | 0 | 0 / 19 |
+| Requests on the vulnerable site | 763 / 8,097 | 35 (64,522 in enum mode) | 2,252 | 13 / 21,807 |
+| Needs an API token for vulnerability data | No | Yes | No | No |
+| Output formats (from each tool's help) | terminal, JSON, JSONL, SARIF, CSV | CLI, JSON | JSONL, SARIF, Markdown | CSV, JSON |
 
-## How Plecost compares
+(a) On CVE ids. Plecost also reports 15 to 16 WPVulnerability advisories that have no CVE id yet; counting them as errors gives 96%.
 
-Measured on 2026-12-19 against three local lab targets, every tool run serially with default settings and no brute force. Full method, raw output and caveats: [competitors-2-2026-12-19](tools/bench-results/competitors-2-2026-12-19/README.md) and [cve-scoring-2026-12-19](tools/bench-results/cve-scoring-2026-12-19/README.md).
-
-- **DVWP**: WordPress 6.6.2 with 14 deliberately vulnerable plugins and 5 planted webshells.
-- **Clean**: WordPress 7.2 with 4 up-to-date plugins. Any vulnerability reported here is a false positive.
-- **WAF**: the clean site behind ModSecurity (OWASP CRS 4, paranoia 1) and a proxy cache.
-
-WPScan ran without an API token, so it reports no vulnerabilities by design; its enumeration mode was stopped at 20 minutes on every target.
-
-### Vulnerable site (DVWP)
-
-| | Plecost fast | Plecost deep | WPScan default | WPScan enum (20 min cap) | Nuclei `wordpress` | WPProbe stealthy | WPProbe bruteforce |
-|---|---|---|---|---|---|---|---|
-| Plugins found (of 14) | 13 | **14** | 0 | 9 | 12 | 4 | 13 |
-| Exact versions | 13 | **14** | - | 9 | 11 | 3 | 12 |
-| Plugins reported that are not installed | **0** | **0** | 0 | 0 | 0 | 0 | 19 |
-| Webshells found (of 5) | **5** | **5** | 0 | 0 | 0 | 0 | 0 |
-| Requests | 763 | 8,097 | 35 | 64,522 | 2,252 | 13 | 21,807 |
-| Time | 4.8 s | 45.5 s | 2.0 s | 1200 s | 30.0 s | 0.9 s | 434 s |
-
-### CVE accuracy on DVWP
-
-Every reported CVE was checked against the installed version using WPVulnerability and NVD as independent ground truth (382 CVEs truly affect the installed components). Plecost numbers are with the CVE database of the first 4.10 release (built 2026-12-20, [release-candidate-2026-12-20](tools/bench-results/release-candidate-2026-12-20/README.md)); the other tools are from the same lab run.
-
-| | Correct | False | Missed | Precision | Recall |
-|---|---|---|---|---|---|
-| Plecost deep | 378 | 0 | 4 | 100% | **99.0%** |
-| Plecost fast | 337 | 0 | 45 | 100% | 88.2% |
-| WPProbe bruteforce | 219 | 1 | 163 | 99.5% | 57.3% |
-| Nuclei `wordpress` | 4 | 0 | 378 | 100% | 1.0% |
-
-Plecost also reports 15-16 WPVulnerability advisories that have no CVE id yet; they are not in the CVE-only ground truth and are left out of the precision figure. Fast mode misses the 41 wpDiscuz CVEs because that plugin is outside the top 250.
-
-### Clean site and the same site behind a WAF
-
-| | Plecost fast | Plecost deep | WPScan default | WPScan enum | Nuclei `wordpress` | WPProbe stealthy | WPProbe bruteforce |
-|---|---|---|---|---|---|---|---|
-| False vulnerabilities (clean) | **0** | **0** | 0 | 0 | 0 | 0 | 0 |
-| Plugins found (of 4) | 4 | 4 | 0 | 3 | 3 | 2 | 4 |
-| Core version identified | Yes | Yes | No | No | Yes | No | No |
-| Plugins reported that are not installed, behind the WAF | **0** | **0** | 0 | 7 | 0 | 2 | 1 |
-
-Behind the WAF, ModSecurity denied 83 Plecost requests in fast mode. Plecost counts those blocks and reports them as `PC-WAF-002`, so a reader knows coverage was reduced (verified against the real CRS 403 page: 93 of 93 counted, and 0 false counts on an nginx origin without a WAF).
-
-### Where Plecost is weaker
-
-- Request volume: deep mode sends about 8,000 to 11,000 requests per site. Fast mode (about 760 to 1,130) is close to Nuclei; WPProbe stealthy and WPScan default send a few dozen but find far less.
-- Users: none of the 4 users on DVWP was found by any tool, Plecost included. On the clean site Plecost and Nuclei find `admin`.
-- The clean site exits with code 1 under the default `--fail-on` because XML-RPC is open (3 HIGH findings of a default install).
-
-
-Resource use, measured once (n=1) against a real local WordPress 6.6: peak RSS 81 MB for a fast scan and 84 MB for a deep scan, 61 MB of it import baseline. Details and caveats in [tools/bench-results/rss-real-wordpress-2026-12-19.md](tools/bench-results/rss-real-wordpress-2026-12-19.md).
+Plecost sends more requests than WPProbe stealthy and WPScan default, finds no users on the vulnerable site (no tool does), and exits 1 on a default WordPress because XML-RPC is open. Method, raw output and caveats: [competitors-2-2026-12-19](tools/bench-results/competitors-2-2026-12-19/README.md), [cve-scoring-2026-12-19](tools/bench-results/cve-scoring-2026-12-19/README.md) and [release-candidate-2026-12-20](tools/bench-results/release-candidate-2026-12-20/README.md). Memory use, measured once: peak RSS 81 MB for a fast scan and 84 MB for a deep scan against a real local WordPress ([details](tools/bench-results/rss-real-wordpress-2026-12-19.md)).
 
 ## If you are an LLM, start here
 
