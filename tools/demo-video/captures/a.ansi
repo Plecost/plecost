@@ -1,0 +1,178 @@
+╭────────────────────────────────── [1mPlecost v4.10.0 Scan Report[0m ───────────────────────────────────╮
+│ [1;36mURL:[0m http://localhost:18766                                                                      │
+│ [1;36mScan ID:[0m 98727ebe-e211-4d77-a455-1b639636042a                                                    │
+│ [1;36mTimestamp:[0m 2026-12-20T16:26:30.901154                                                            │
+│ [1;36mDuration:[0m 5.97s                                                                                  │
+│ [1;36mWordPress:[0m Yes                                                                                   │
+│ [1;36mWP Version:[0m 6.6.2                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+[3m      Summary       [0m
+┏━━━━━━━━━━┳━━━━━━━┓
+┃[1m [0m[1mSeverity[0m[1m [0m┃[1m [0m[1mCount[0m[1m [0m┃
+┡━━━━━━━━━━╇━━━━━━━┩
+│ [1;31mCRITICAL[0m │    34 │
+│ [31mHIGH[0m     │    84 │
+│ [33mMEDIUM[0m   │   241 │
+│ [36mLOW[0m      │    34 │
+│ [37mINFO[0m     │    10 │
+└──────────┴───────┘
+[3m                   Detected Plugins                   [0m
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━┓
+┃[1m [0m[1mSlug                      [0m[1m [0m┃[1m [0m[1mVersion [0m[1m [0m┃[1m [0m[1mKnown CVEs[0m[1m [0m┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━┩
+│ woocommerce                │ 5.0.0    │         28 │
+│ contact-form-7             │ 5.3.1    │          7 │
+│ easy-digital-downloads     │ 2.11.5   │         39 │
+│ give                       │ 2.10.3   │        111 │
+│ elementor                  │ 3.1.2    │         48 │
+│ wordfence                  │ 7.5.0    │          1 │
+│ loginizer                  │ 1.6.3    │          6 │
+│ duplicator                 │ 1.3.26   │         10 │
+│ woocommerce-gateway-stripe │ 4.3.0    │          5 │
+│ wp-super-cache             │ 1.7.1    │          4 │
+│ woocommerce-payments       │ 3.9.0    │          7 │
+│ akismet                    │ unknown  │          3 │
+│ yith-woocommerce-wishlist  │ 2.2.9    │         10 │
+│ ninja-forms                │ 3.4.34.2 │         67 │
+└────────────────────────────┴──────────┴────────────┘
+[3m        Detected Themes        [0m
+┏━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━┓
+┃[1m [0m[1mSlug             [0m[1m [0m┃[1m [0m[1mVersion[0m[1m [0m┃
+┡━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━┩
+│ twentytwenty      │ 1.6     │
+│ twentytwentytwo   │ 1.8     │
+│ twentytwentythree │ 1.5     │
+│ twentytwentyfour  │ 1.2     │
+└───────────────────┴─────────┘
+[1mFindings[0m
+[1;31m  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads[0m
+[1;31m  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads[0m
+[1;31m  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads[0m
+[1;31m  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads[0m
+[1;31m  PC-WSH-100        CRITICAL  PHP file executable in wp-content/uploads[0m
+[31m  PC-XMLRPC-005     HIGH      XML-RPC Brute-Force Protection Missing[0m
+[31m  PC-XMLRPC-002     HIGH      XML-RPC pingback.ping enabled (DoS amplification)[0m
+[31m  PC-XMLRPC-004     HIGH      XML-RPC system.multicall enabled (Brute-force amplification)[0m
+[1mgive 2.10.3 - CVEs: 36[0m
+[1;31m  CVE-2023-0224     CRITICAL  CVSS 9.8  GiveWP < 2.24.1 - does not properly esca...[0m[1;2;31m  fixed in 2.24.1[0m
+[1;31m  CVE-2023-22719    CRITICAL  CVSS 9.8  GiveWP <= 2.25.1 - Improper Neutralization of Formula Ele...[0m
+[1;31m  CVE-2023-32513    CRITICAL  CVSS 9.8  GiveWP – Donation Plugin and Fundraising Platform <= 2.25...[0m
+[1;31m  CVE-2023-47183    CRITICAL  CVSS 9.8  GiveWP < 2.33.2 - Missing Authorization ...[0m[1;2;31m  fixed in 2.33.2[0m
+[1;31m  CVE-2024-12877    CRITICAL  CVSS 9.8  GiveWP – Donation Plugin and Fundraising Platform <= 3.19...[0m
+[1;31m  CVE-2024-37099    CRITICAL  CVSS 9.8  GiveWP < 3.14.2 - Deserialization of Unt...[0m[1;2;31m  fixed in 3.14.2[0m
+[1;31m  CVE-2024-5932     CRITICAL  CVSS 9.8  GiveWP – Donation Plugin and Fundraising...[0m[1;2;31m  fixed in 3.14.2[0m
+[1;31m  CVE-2024-8353     CRITICAL  CVSS 9.8  GiveWP – Donation Plugin and Fundraising...[0m[1;2;31m  fixed in 3.16.2[0m
+[1;31m  CVE-2024-9634     CRITICAL  CVSS 9.8  GiveWP – Donation Plugin and Fundraising...[0m[1;2;31m  fixed in 3.16.4[0m
+[1;31m  CVE-2025-0912     CRITICAL  CVSS 9.8  GiveWP – Donation Plugin and Fundraising...[0m[1;2;31m  fixed in 3.20.0[0m
+[1;31m  CVE-2025-22777    CRITICAL  CVSS 9.8  GiveWP < 3.19.4 - Deserialization of Unt...[0m[1;2;31m  fixed in 3.19.4[0m
+[1;31m  CVE-2026-82222    CRITICAL  CVSS 10.0  GiveWP <= 4.16.7.1 - Deserialization of Untrusted Data (...[0m
+[1;31m  CVE-2026-97196    CRITICAL  CVSS 9.1  GiveWP <= 4.16.9 - Improper Validation of Unsafe Equivale...[0m
+[31m  CVE-2022-28700    HIGH      CVSS 7.2  GiveWP (WordPress plugin) < 2.21.0 - Aut...[0m[2;31m  fixed in 2.21.0[0m
+[31m  CVE-2023-25450    HIGH      CVSS 8.8  GiveWP – Donation Plugin and Fundraising...[0m[2;31m  fixed in 2.25.2[0m
+[31m  CVE-2023-41665    HIGH      CVSS 8.8  GiveWP < 2.33.1 - Improper Privilege Man...[0m[2;31m  fixed in 2.33.1[0m
+[31m  CVE-2024-30229    HIGH      CVSS 7.2  GiveWP < 3.5.0 - Deserialization of Untru...[0m[2;31m  fixed in 3.5.0[0m
+[31m  CVE-2024-47315    HIGH      CVSS 8.8  GiveWP < 3.16.0 - Cross-Site Request For...[0m[2;31m  fixed in 3.16.0[0m
+[31m  CVE-2024-9130     HIGH      CVSS 7.2  GiveWP – Donation Plugin and Fundraising...[0m[2;31m  fixed in 3.16.2[0m
+[31m  CVE-2025-2025     HIGH      CVSS 7.5  GiveWP – Donation Plugin and Fundraising...[0m[2;31m  fixed in 3.22.1[0m
+[31m  CVE-2026-104405   HIGH      CVSS 8.1  GiveWP <= 4.17.0 - Incorrect Privilege Assignment (CVE-20...[0m
+[31m  CVE-2026-104672   HIGH      CVSS 7.1  GiveWP <= 4.17.0 (CVE-2026-104672)[0m
+[31m  CVE-2026-118193   HIGH      CVSS 8.8  GiveWP – Donation Plugin and Fundraising Platform <= 4.19...[0m
+[31m  CVE-2026-130813   HIGH      CVSS 7.1  GiveWP <= 4.19.2 - Improper Neutralization of Input Durin...[0m
+[31m  CVE-2026-135039   HIGH      CVSS 7.1  GiveWP <= 4.19.2.1 - Improper Neutralization of Input Dur...[0m
+[31m  CVE-2026-136026   HIGH      CVSS 7.1  GiveWP < 4.20.0 - Improper Neutralizatio...[0m[2;31m  fixed in 4.20.0[0m
+[31m  CVE-2026-136028   HIGH      CVSS 8.1  GiveWP < 4.20.0 - Incorrect Privilege As...[0m[2;31m  fixed in 4.20.0[0m
+[31m  CVE-2026-14319    HIGH      CVSS 7.5  GiveWP <= 4.16.2 - Unauthenticated Recur...[0m[2;31m  fixed in 4.16.3[0m
+[31m  CVE-2026-34900    HIGH      CVSS 7.1  GiveWP <= 4.14.2 (CVE-2026-34900)[0m
+[31m  CVE-2026-42678    HIGH      CVSS 7.1  GiveWP <= 4.14.5 - Improper Neutralization of Input Durin...[0m
+[31m  CVE-2026-65441    HIGH      CVSS 7.1  GiveWP <= 4.16.3 (CVE-2026-65441)[0m
+[31m  CVE-2026-66690    HIGH      CVSS 7.1  GiveWP <= 4.16.5 (CVE-2026-66690)[0m
+[31m  CVE-2026-82675    HIGH      CVSS 8.1  GiveWP – Donation Plugin and Fundraising Platform <= 4.17...[0m
+[31m  CVE-2026-85530    HIGH      CVSS 8.1  GiveWP <= 4.16.8.0 - Unauthenticated P...[0m[2;31m  fixed in 4.16.8.1[0m
+[31m  CVE-2026-96333    HIGH      CVSS 7.5  GiveWP <= 4.16.8.1 - Authentication Bypass by Spoofing (C...[0m
+[31m  CVE-2026-96830    HIGH      CVSS 7.1  GiveWP <= 4.16.9 (CVE-2026-96830)[0m
+[1mninja-forms 3.4.34.2 - CVEs: 24[0m
+[1;31m  CVE-2023-38386    CRITICAL  CVSS 9.8  Ninja Forms < 3.6.26 - Missing Authoriza...[0m[1;2;31m  fixed in 3.6.26[0m
+[1;31m  CVE-2024-0685     CRITICAL  CVSS 9.8  Ninja Forms – The Contact Form Builder That Grows With Yo...[0m
+[1;31m  CVE-2024-37934    CRITICAL  CVSS 9.8  Ninja Forms < 3.8.5 - Improper Control of...[0m[1;2;31m  fixed in 3.8.5[0m
+[1;31m  CVE-2025-9083     CRITICAL  CVSS 9.8  Ninja Forms < 3.11.1 - unserializes user...[0m[1;2;31m  fixed in 3.11.1[0m
+[1;31m  CVE-2026-65049    CRITICAL  CVSS 9.3  Ninja Forms < 3.14.9 (CVE-2026-65049)[0m[1;2;31m  fixed in 3.14.9[0m
+[31m  CVE-2021-24889    HIGH      CVSS 7.2  Ninja Forms Contact Form – The Drag and D...[0m[2;31m  fixed in 3.6.4[0m
+[31m  CVE-2022-2903     HIGH      CVSS 7.2  Ninja Forms Contact Form – The Drag and ...[0m[2;31m  fixed in 3.6.13[0m
+[31m  CVE-2023-36505    HIGH      CVSS 7.2  Ninja Forms Contact Form < 3.6.25 - Impr...[0m[2;31m  fixed in 3.6.25[0m
+[31m  CVE-2023-38393    HIGH      CVSS 8.8  Ninja Forms <= 3.6.26 - Missing Authorization (CVE-2023-3...[0m
+[31m  CVE-2024-39628    HIGH      CVSS 8.8  Ninja Forms < 3.8.7 - Cross-Site Request ...[0m[2;31m  fixed in 3.8.7[0m
+[31m  CVE-2025-11924    HIGH      CVSS 7.5  Ninja Forms – The Contact Form Builder T...[0m[2;31m  fixed in 3.13.1[0m
+[31m  CVE-2026-102385   HIGH      CVSS 7.1  Ninja Forms <= 3.15.3 (CVE-2026-102385)[0m
+[31m  CVE-2026-109997   HIGH      CVSS 7.2  Ninja Forms – Contact Form Builder with Calculators, Quiz...[0m
+[31m  CVE-2026-110899   HIGH      CVSS 7.1  Ninja Forms <= 3.15.5 - Improper Neutralization of Input ...[0m
+[31m  CVE-2026-1239     HIGH      CVSS 7.5  Ninja Forms – The Contact Form Builder That Grows With Yo...[0m
+[31m  CVE-2026-19769    HIGH      CVSS 7.2  Ninja Forms – The Contact Form Builder That Grows With Yo...[0m
+[31m  CVE-2026-2268     HIGH      CVSS 7.5  Ninja Forms – The Contact Form Builder That Grows With Yo...[0m
+[31m  CVE-2026-65052    HIGH      CVSS 7.5  Ninja Forms < 3.14.9 (CVE-2026-65052)[0m[2;31m  fixed in 3.14.9[0m
+[31m  CVE-2026-67187    HIGH      CVSS 7.1  Ninja Forms < 3.15.4 (CVE-2026-67187)[0m[2;31m  fixed in 3.15.4[0m
+[31m  CVE-2026-90438    HIGH      CVSS 7.2  Ninja Forms – Contact Form Builder with Calculators, Quiz...[0m
+[31m  CVE-2026-91827    HIGH      CVSS 7.5  Ninja Forms <= 3.15.3 - Unauthenticated ...[0m[2;31m  fixed in 3.15.4[0m
+[31m  CVE-2026-92438    HIGH      CVSS 8.8  Ninja Forms <= 3.15.3 - Unauthenticated ...[0m[2;31m  fixed in 3.15.4[0m
+[31m  CVE-2026-94504    HIGH      CVSS 7.2  Ninja Forms – Contact Form Builder with Calculators, Quiz...[0m
+[31m  CVE-2026-95515    HIGH      CVSS 7.1  Ninja Forms <= 3.15.3 (CVE-2026-95515)[0m
+[1measy-digital-downloads 2.11.5 - CVEs: 16[0m
+[1;31m  CVE-2022-3600     CRITICAL  CVSS 9.8  Easy Digital Downloads < 3.1.0.2 - does...[0m[1;2;31m  fixed in 3.1.0.2[0m
+[1;31m  CVE-2023-23489    CRITICAL  CVSS 9.8  Easy Digital Downloads WordPress Plugin...[0m[1;2;31m  fixed in 3.1.0.4[0m
+[1;31m  CVE-2023-40005    CRITICAL  CVSS 9.8  Easy Digital Downloads < 3.2.0 - Missing ...[0m[1;2;31m  fixed in 3.2.0[0m
+[1;31m  CVE-2024-5057     CRITICAL  CVSS 9.8  Easy Digital Downloads <= 3.2.12 - Improper Neutralizatio...[0m
+[31m  CVE-2022-2439     HIGH      CVSS 7.2  easy_digital_downloads < 3.3.4 - deserial...[0m[2;31m  fixed in 3.3.4[0m
+[31m  CVE-2022-33900    HIGH      CVSS 7.2  Easy Digital Downloads <= 3.0.1 - PHP Object Injection (C...[0m
+[31m  CVE-2024-31113    HIGH      CVSS 8.8  Easy Digital Downloads < 3.2.12 - Cross-...[0m[2;31m  fixed in 3.2.12[0m
+[31m  CVE-2024-31293    HIGH      CVSS 8.8  Easy Digital Downloads < 3.2.7 - Cross-Si...[0m[2;31m  fixed in 3.2.7[0m
+[31m  CVE-2024-32100    HIGH      CVSS 7.5  Easy Digital Downloads < 3.2.12 - Exposu...[0m[2;31m  fixed in 3.2.12[0m
+[31m  CVE-2024-43162    HIGH      CVSS 8.8  Easy Digital Downloads < 3.3.0 - Missing ...[0m[2;31m  fixed in 3.3.0[0m
+[31m  CVE-2026-120538   HIGH      CVSS 8.1  Easy Digital Downloads – eCommerce Payments and Subscript...[0m
+[31m  CVE-2026-12476    HIGH      CVSS 7.2  Easy Digital Downloads – eCommerce Payments and Subscript...[0m
+[31m  CVE-2026-14335    HIGH      CVSS 7.2  Easy Digital Downloads – eCommerce Payments and Subscript...[0m
+[31m  CVE-2026-39503    HIGH      CVSS 7.5  Easy Digital Downloads <= 3.6.5 (CVE-2026-39503)[0m
+[31m  CVE-2026-42638    HIGH      CVSS 7.5  Easy Digital Downloads <= 3.7.1 - Missing Authorization (...[0m
+[31m  CVE-2026-95522    HIGH      CVSS 7.6  Easy Digital Downloads <= 3.7.0 (CVE-2026-95522)[0m
+[1melementor 3.1.2 - CVEs: 6[0m
+[1;31m  CVE-2023-47504    CRITICAL  CVSS 9.8  Elementor Website Builder < 3.16.5 - Imp...[0m[1;2;31m  fixed in 3.16.5[0m
+[31m  CVE-2023-0329     HIGH      CVSS 7.2  Elementor Website Builder < 3.12.2 - doe...[0m[2;31m  fixed in 3.12.2[0m
+[31m  CVE-2024-24934    HIGH      CVSS 8.1  Elementor Website Builder < 3.19.1 - Imp...[0m[2;31m  fixed in 3.19.1[0m
+[31m  CVE-2026-109878   HIGH      CVSS 7.1  Elementor Website Builder <= 4.4.0 - Improper Neutralizat...[0m
+[31m  CVE-2026-109883   HIGH      CVSS 7.1  Elementor Website Builder <= 4.3.5 - Improper Neutralizat...[0m
+[31m  CVE-2026-109884   HIGH      CVSS 7.1  Elementor Website Builder <= 4.3.5 - Improper Neutralizat...[0m
+[1mwoocommerce 5.0.0 - CVEs: 5[0m
+[1;31m  CVE-2022-50972    CRITICAL  CVSS 9.8  WooCommerce <= 7.1.0 (CVE-2022-50972)[0m
+[31m  CVE-2023-52222    HIGH      CVSS 8.8  WooCommerce <= 8.2.2 - Cross-Site Request Forgery (CSRF) ...[0m
+[31m  CVE-2026-3589     HIGH      CVSS 7.5  WooCommerce < 10.5.3 - Cross-Site Reques...[0m[2;31m  fixed in 10.5.3[0m
+[31m  CVE-2026-48888    HIGH      CVSS 7.5  WooCommerce < 11.1.0 - Allocation of Res...[0m[2;31m  fixed in 11.1.0[0m
+[31m  CVE-2026-57777    HIGH      CVSS 7.6  WooCommerce < 11.0 - Improper Neutralizati...[0m[2;31m  fixed in 11.0[0m
+[1mwoocommerce-gateway-stripe 4.3.0 - CVEs: 4[0m
+[1;31m  CVE-2023-35049    CRITICAL  CVSS 9.8  WooCommerce Stripe Payment Gateway < 7.4....[0m[1;2;31m  fixed in 7.4.1[0m
+[1;31m  CVE-2023-51502    CRITICAL  CVSS 9.8  WooCommerce Stripe Payment Gateway <= 7.6.1 - Authorizati...[0m
+[31m  CVE-2023-34000    HIGH      CVSS 7.5  WooCommerce Stripe Payment Gateway < 7.4....[0m[2;31m  fixed in 7.4.1[0m
+[31m  CVE-2023-44999    HIGH      CVSS 8.8  WooCommerce Stripe Payment Gateway <= 7.6.0 - Cross-Site ...[0m
+[1mloginizer 1.6.3 - CVEs: 3[0m
+[1;31m  CVE-2020-27615    CRITICAL  CVSS 9.8  n/a < 1.6.4 (CVE-2020-27615)[0m[1;2;31m  fixed in 1.6.4[0m
+[31m  CVE-2022-45079    HIGH      CVSS 8.8  Loginizer < 1.7.6 - Cross-Site Request Fo...[0m[2;31m  fixed in 1.7.6[0m
+[31m  CVE-2024-10097    HIGH      CVSS 8.1  Loginizer < 1.9.3 (CVE-2024-10097)[0m[2;31m  fixed in 1.9.3[0m
+[1mwoocommerce-payments 3.9.0 - CVEs: 3[0m
+[1;31m  CVE-2023-35915    CRITICAL  CVSS 9.8  WooPayments – Fully Integrated Solution B...[0m[1;2;31m  fixed in 5.9.1[0m
+[31m  CVE-2023-35916    HIGH      CVSS 7.5  WooPayments – Fully Integrated Solution B...[0m[2;31m  fixed in 5.9.1[0m
+[31m  CVE-2023-51503    HIGH      CVSS 7.5  WooPayments – Fully Integrated Solution B...[0m[2;31m  fixed in 6.7.0[0m
+[1mcontact-form-7 5.3.1 - CVEs: 2[0m
+[1;31m  CVE-2020-35489    CRITICAL  CVSS 10.0  n/a < 5.3.2 (CVE-2020-35489)[0m[1;2;31m  fixed in 5.3.2[0m
+[31m  CVE-2023-6449     HIGH      CVSS 7.2  Contact Form 7 < 5.8.4 - arbitrary file u...[0m[2;31m  fixed in 5.8.4[0m
+[1mduplicator 1.3.26 - CVEs: 5[0m
+[31m  CVE-2020-11738    HIGH      CVSS 7.5  n/a < 1.3.28 (CVE-2020-11738)[0m[2;31m  fixed in 1.3.28  KEV  EXPLOIT[0m
+[31m  CVE-2022-2551     HIGH      CVSS 7.5  Duplicator – WordPress Migration Plugin <...[0m[2;31m  fixed in 1.4.7[0m
+[31m  CVE-2023-6114     HIGH      CVSS 7.5  Duplicator < 1.5.7.1 - Duplicator Pro W...[0m[2;31m  fixed in 1.5.7.1[0m
+[31m  CVE-2026-115251   HIGH      CVSS 7.2  Duplicator <= 1.5.17 - Authenticated (Mul...[0m[2;31m  fixed in 5.0.0[0m
+[31m  CVE-2026-82814    HIGH      CVSS 8.8  Duplicator – Backups & Migration Plugin – Cloud Backups, ...[0m
+[1mwordpress 6.6.2 - CVEs: 4[0m
+[31m  CVE-2026-119977   HIGH      CVSS 8.1  WordPress Core 4.7 - 7.1.4 ...[0m[2;31m  fixed in 7.1.4  KEV  EXPLOIT[0m
+[31m  CVE-2026-65640    HIGH      CVSS 8.8  WordPress Core < 7.0.4 - a remote code ex...[0m[2;31m  fixed in 7.0.4[0m
+[31m  CVE-2026-87902    HIGH      CVSS 8.1  WordPress Core < 7.1.2 (CVE...[0m[2;31m  fixed in 7.1.2  KEV  EXPLOIT[0m
+[31m  CVE-2026-93485    HIGH      CVSS 7.1  WordPress Core <= 7.1 - Improper Neutralization of Input ...[0m
+[1mwp-super-cache 1.7.1 - CVEs: 2[0m
+[31m  CVE-2021-24209    HIGH      CVSS 7.2  WP Super Cache < 1.7.2 - was affected by ...[0m[2;31m  fixed in 1.7.2[0m
+[31m  CVE-2021-24312    HIGH      CVSS 7.2  WP Super Cache < 1.7.3 (CVE-2021-24312)[0m[2;31m  fixed in 1.7.3[0m
+[2mFull details: plecost explain <ID>, -v, or --format json[0m

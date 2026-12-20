@@ -1,0 +1,13 @@
+[31m╭─[0m[31m──────────────────────────────────────────[0m[31m [0m[1;31mPC-WSH-100[0m[31m [0m[31m──────────────────────────────────────────[0m[31m─╮[0m
+[31m│[0m [1mPHP file executable in wp-content/uploads[0m                                                        [31m│[0m
+[31m│[0m                                                                                                  [31m│[0m
+[31m│[0m [2mSeverity:[0m [31mCRITICAL[0m                                                                               [31m│[0m
+[31m│[0m [2mRemediation ID:[0m REM-WSH-100                                                                      [31m│[0m
+[31m│[0m                                                                                                  [31m│[0m
+[31m│[0m [1mDescription:[0m                                                                                     [31m│[0m
+[31m│[0m A PHP file is accessible and executable inside wp-content/uploads, which should never execute    [31m│[0m
+[31m│[0m PHP.                                                                                             [31m│[0m
+[31m│[0m                                                                                                  [31m│[0m
+[31m│[0m [1mRemediation:[0m                                                                                     [31m│[0m
+[31m│[0m [32mRemove the file. Add .htaccess to uploads/ to deny PHP execution.[0m                                [31m│[0m
+[31m╰──────────────────────────────────────────────────────────────────────────────────────────────────╯[0m

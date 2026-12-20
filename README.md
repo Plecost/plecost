@@ -14,7 +14,7 @@ Black-box WordPress security scanner for auditors, pentesters, site owners and C
 
 </div>
 
-<!-- DEMO-GIF -->
+<img src="docs/assets/demo.gif" alt="Plecost scanning a vulnerable WordPress lab" width="900">
 
 ## Why Plecost
 

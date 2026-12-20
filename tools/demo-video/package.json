@@ -1,0 +1,21 @@
+{
+  "name": "plecost-demo-video",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Remotion source of the terminal demo GIF in the Plecost README",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render ${CHROME:+--browser-executable=$CHROME} src/index.ts Demo out/demo.mp4 --codec h264 --pixel-format yuv420p",
+    "gif": "ffmpeg -y -i out/demo.mp4 -vf 'fps=12,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle' ../../docs/assets/demo.gif"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4",
+    "react": "^19",
+    "react-dom": "^19",
+    "remotion": "^4"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "typescript": "^5"
+  }
+}
