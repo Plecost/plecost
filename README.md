@@ -324,7 +324,7 @@ Plecost against WPScan, Nuclei and WPProbe on three local lab sites, measured on
 | Plugins with exact version | 13 / 14 | 0 (9 in enum mode) | 11 | 3 / 12 |
 | CVE recall, of 382 confirmed | 88.2% / 99.0% | none, needs an API token | 1.0% | not scored / 57.3% |
 | CVE precision | 100% (a) | none | 100% | not scored / 99.5% |
-| Webshells found, of 5 planted | 5 / 5 | 0 | 0 | 0 / 0 |
+| Webshells found, of 5 planted (b) | 5 / 5 | 0 | 0 | 0 / 0 |
 | False vulnerabilities on the clean site | 0 / 0 | 0 | 0 | 0 / 0 |
 | Plugins reported that are not installed | 0 / 0 | 0 | 0 | 0 / 19 |
 | Requests on the vulnerable site | 763 / 8,097 | 35 (64,522 in enum mode) | 2,252 | 13 / 21,807 |
@@ -332,6 +332,8 @@ Plecost against WPScan, Nuclei and WPProbe on three local lab sites, measured on
 | Output formats (from each tool's help) | terminal, JSON, JSONL, SARIF, CSV | CLI, JSON | JSONL, SARIF, Markdown | CSV, JSON |
 
 (a) On CVE ids. Plecost also reports 15 to 16 WPVulnerability advisories that have no CVE id yet; counting them as errors gives 96%.
+
+(b) After the benchmark, the lab's sixth fixture, a backdoor in `mu-plugins`, was made a working one: Plecost deep finds it by proving code execution (PC-WSH-150, 6 of 6); fast mode does not probe `mu-plugins` (5 of 6). The other tools were not re-run against it.
 
 Plecost sends more requests than WPProbe stealthy and WPScan default, finds no users on the vulnerable site (no tool does), and exits 1 on a default WordPress because XML-RPC is open. Method, raw output and caveats: [competitors-2-2026-12-19](tools/bench-results/competitors-2-2026-12-19/README.md), [cve-scoring-2026-12-19](tools/bench-results/cve-scoring-2026-12-19/README.md) and [release-candidate-2026-12-20](tools/bench-results/release-candidate-2026-12-20/README.md). Memory use, measured once: peak RSS 81 MB for a fast scan and 84 MB for a deep scan against a real local WordPress ([details](tools/bench-results/rss-real-wordpress-2026-12-19.md)).
 

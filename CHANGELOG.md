@@ -1,3 +1,12 @@
+## [4.11.1] — 2026-12-20
+
+### Changed
+- **Server license 1.1** (`plecost/server/LICENSE`): entities of the same group count as one organization; owners and officers count as staff; freelancers are named among those who need a commercial license to run it for a client; copying and redistribution are allowed with the license intact; a first breach can be cured within 32 days; Spanish law governs. Free use is unchanged: an organization's own infrastructure, own staff, own sites.
+- README: "Try Plecost online" with Astrópalo moved near the top; footnote on the lab's sixth webshell.
+
+### Fixed
+- DVWP lab: the `mu-plugins` backdoor fixture is a working one (deep scans report PC-WSH-150), and the fixture comments state what is really detected.
+
 ## [4.11.0] — 2026-12-20
 
 ### Added
