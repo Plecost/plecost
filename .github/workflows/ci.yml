@@ -11,6 +11,16 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      PLECOST_TEST_REDIS_URL: redis://localhost:6379/0
+      PLECOST_TEST_DOCKER_CONTEXT: default
     strategy:
       matrix:
         python-version: ["3.12", "3.13", "3.14", "3.15"]
@@ -20,7 +30,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,server]"
       - run: ruff check plecost/ tools/
       - run: make typecheck PYTHON=python
-      - run: pytest tests/unit tests/integration tests/contract tests/property -v --cov=plecost --cov-report=term-missing --cov-fail-under=75
+      - run: pytest tests/unit tests/integration tests/contract tests/property tests/server -v --cov=plecost --cov-report=term-missing --cov-fail-under=75

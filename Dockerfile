@@ -6,7 +6,7 @@ LABEL org.opencontainers.image.licenses=PolyForm-Shield-1.0.0
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY plecost/ ./plecost/
-RUN pip install --no-cache-dir -e ".[fast]"
+RUN pip install --no-cache-dir -e ".[fast,server,postgres]"
 
 ENTRYPOINT ["plecost"]
 CMD ["--help"]
