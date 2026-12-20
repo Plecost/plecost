@@ -24,7 +24,7 @@ dependencies = [
     "typer>=0.12",
     "rich>=13",
     "packaging>=24",
-    "sqlalchemy[asyncio]>=2.0",
+    "sqlalchemy[asyncio]>=2.1",
     "aiosqlite>=0.19",
 ]
 

@@ -77,7 +77,7 @@ class CVEStore:
             self.missing_columns = await conn.run_sync(_inspect)
         return self.missing_columns
 
-    def _vuln_select(self) -> Select[tuple[NormalizedVuln]]:
+    def _vuln_select(self) -> Select[NormalizedVuln]:
         stmt = select(NormalizedVuln)
         if "normalized_vulns.kev" in self.missing_columns:
             stmt = stmt.options(defer(NormalizedVuln.kev))
