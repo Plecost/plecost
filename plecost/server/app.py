@@ -1,10 +1,11 @@
 """The REST API: auth, endpoints and the streaq-status to ScanState mapping."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
@@ -35,8 +36,8 @@ from plecost.server.tasks import RunScanTask, ScanCancelledError, ScanOutput, bu
 
 logger = logging.getLogger("plecost.server")
 
-IDLE_TIMEOUT = 60  # the worker's default --idle-timeout; the api does not know the worker's value
-LOST_AFTER = IDLE_TIMEOUT + 30  # progress heartbeat older than this on a running scan means lost
+LOST_MARGIN = 30  # a running scan is lost after idle_timeout + this many seconds without progress
+RECONNECT_DELAY = 1.0  # seconds between Redis connection attempts at startup
 RESULT_WAIT = 5  # the result exists once status is DONE; this only bounds a broken store
 TAGS: list[str | Enum] = ["scans"]
 
@@ -59,6 +60,7 @@ class ApiState:
             )
         )
         self.ready = False
+        self.stop = asyncio.Event()
 
 
 def _errors(*codes: int) -> Responses:
@@ -83,7 +85,7 @@ def _auth(request: Request, authorization: Annotated[str | None, Header()] = Non
     if authorization is None or not secrets.compare_digest(authorization.encode(), expected.encode()):
         raise HTTPException(401, "invalid or missing bearer token", headers={"WWW-Authenticate": "Bearer"})
     if not state.ready:
-        raise HTTPException(503, "Redis is not reachable; restart the api once it is back")
+        raise HTTPException(503, "Redis is not reachable")
     return state
 
 
@@ -139,7 +141,7 @@ async def _fetch(state: ApiState, scan_id: UUID) -> tuple[ScanState, ScanOutput 
                 scan.error = "worker lost or shut down" if "Max retry attempts reached" in text else text
     elif st == TaskStatus.RUNNING:
         scan.status = ScanStatus.running
-        if prog and prog["updated_at"] and (now - prog["updated_at"]).total_seconds() > LOST_AFTER:
+        if prog and prog["updated_at"] and (now - prog["updated_at"]).total_seconds() > state.settings.idle_timeout + LOST_MARGIN:
             scan.status = ScanStatus.lost
     elif cancelled:
         scan.status = ScanStatus.cancelled
@@ -149,16 +151,35 @@ async def _fetch(state: ApiState, scan_id: UUID) -> tuple[ScanState, ScanOutput 
 def create_app(settings: ApiSettings) -> FastAPI:
     state = ApiState(settings)
 
+    async def supervise(first_attempt: asyncio.Event) -> None:
+        """Connect to Redis, retrying until it works; hold the worker context open until shutdown.
+
+        Enter and exit happen in this one task. Redis going away later needs nothing: coredis reconnects
+        on the next command.
+        """
+        while not state.stop.is_set():
+            try:
+                async with state.worker:
+                    state.ready = True
+                    first_attempt.set()
+                    await state.stop.wait()
+            except Exception:  # coredis errors arrive wrapped in an ExceptionGroup
+                logger.exception("cannot connect to Redis; retrying in %s s", RECONNECT_DELAY)
+            state.ready = False
+            first_attempt.set()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(state.stop.wait(), RECONNECT_DELAY)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with AsyncExitStack() as stack:
-            try:
-                await stack.enter_async_context(state.worker)
-                state.ready = True
-            except Exception:  # coredis errors arrive wrapped in an ExceptionGroup
-                # /healthz reports 503; every other route answers 503 until the api is restarted.
-                logger.exception("cannot connect to Redis at startup")
+        first_attempt = asyncio.Event()
+        task = asyncio.create_task(supervise(first_attempt))
+        await first_attempt.wait()  # startup waits for one attempt, never for Redis to be up
+        try:
             yield
+        finally:
+            state.stop.set()
+            await task
 
     app = FastAPI(
         title="Plecost server",

@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 MIN_TOKEN_LENGTH = 32
+# Built-in maximums of the request fields (the Pydantic bounds in models.py). The operator ceilings can
+# only lower them, never raise them.
+BUILTIN_MAX_CONCURRENCY = 50
+BUILTIN_MAX_TIMEOUT = 120
+BUILTIN_MAX_RATE_LIMIT = 100
+BUILTIN_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -15,15 +21,27 @@ class ApiSettings:
     signing_secret: str
     host: str = "127.0.0.1"
     port: int = 8000
-    # Operator-raisable ceilings for request fields (the Pydantic bounds default to these).
-    max_concurrency: int = 50
-    max_timeout: int = 120
-    max_rate_limit: int = 100
-    max_response_bytes: int = 16 * 1024 * 1024
+    # Operator ceilings for request fields: they can only lower the built-in maximums.
+    max_concurrency: int = BUILTIN_MAX_CONCURRENCY
+    max_timeout: int = BUILTIN_MAX_TIMEOUT
+    max_rate_limit: int = BUILTIN_MAX_RATE_LIMIT
+    max_response_bytes: int = BUILTIN_MAX_RESPONSE_BYTES
     # Same value as the worker's: the api builds the same streaq Worker (never runs it).
     scan_timeout: int = 7200
+    # The workers' --idle-timeout: a running scan is `lost` after idle_timeout + 30 s without progress.
+    idle_timeout: int = 60
 
     def __post_init__(self) -> None:
+        for flag, value, builtin in (
+            ("--max-concurrency", self.max_concurrency, BUILTIN_MAX_CONCURRENCY),
+            ("--max-timeout", self.max_timeout, BUILTIN_MAX_TIMEOUT),
+            ("--max-rate-limit", self.max_rate_limit, BUILTIN_MAX_RATE_LIMIT),
+            ("--max-response-bytes", self.max_response_bytes, BUILTIN_MAX_RESPONSE_BYTES),
+        ):
+            if not 1 <= value <= builtin:
+                raise ValueError(
+                    f"{flag} {value} is outside 1..{builtin}: it can only lower the built-in maximum of {builtin}"
+                )
         if len(self.api_token) < MIN_TOKEN_LENGTH:
             raise ValueError(
                 f"--api-token / PLECOST_API_TOKEN is required and must be at least "
@@ -45,9 +63,13 @@ class WorkerSettings:
     scan_timeout: int = 7200
     shutdown_grace: int = 300
     idle_timeout: int = 60
+    heartbeat_interval: float = 10.0
+    heartbeat_ttl: int = 30
 
     def __post_init__(self) -> None:
         if not self.signing_secret:
             raise ValueError("--signing-secret / PLECOST_SIGNING_SECRET is required")
+        if self.heartbeat_interval <= 0 or self.heartbeat_ttl <= self.heartbeat_interval:
+            raise ValueError("--heartbeat-interval must be > 0 and smaller than --heartbeat-ttl")
         if self.max_scans < 1:
             raise ValueError("--max-scans must be at least 1")

@@ -12,13 +12,17 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import pytest
 from streaq.task import StreaqError, Task, TaskStatus
 
 from plecost.server import progress
 from plecost.server.settings import WorkerSettings
-from plecost.server.tasks import RunScanTask, build_worker
+from plecost.server.tasks import RunScanTask, build_worker, run_heartbeat
 
 SECRET = "test-secret"
+HB_INTERVAL = 0.5  # short heartbeat so the expiry test does not wait the default 30 s
+HB_TTL = 3
+HB_FLAGS = ("--heartbeat-interval", str(HB_INTERVAL), "--heartbeat-ttl", str(HB_TTL))
 CLI = [sys.executable, "-c", "from plecost.server.cli import main; main()"]
 
 
@@ -115,7 +119,7 @@ async def test_heartbeat_shows_capacity_and_running_then_expires(
 ) -> None:
     async with _queue(redis_url) as (run_scan, redis):
         before = await _worker_ids(redis)
-        w1 = _spawn(redis_url, tmp_path, "w1", "--shutdown-grace", "1")
+        w1 = _spawn(redis_url, tmp_path, "w1", "--shutdown-grace", "1", *HB_FLAGS)
         try:
             async def _new() -> bool:
                 return bool(await _worker_ids(redis) - before)
@@ -137,9 +141,39 @@ async def test_heartbeat_shows_capacity_and_running_then_expires(
             async def _gone() -> bool:
                 return wid not in await _worker_ids(redis)
 
-            await _until(_gone, progress.WORKER_TTL + 10, "heartbeat expiry")
+            await _until(_gone, HB_TTL + 5, "heartbeat expiry")
         finally:
             _reap(w1)
+
+
+async def test_heartbeat_loop_beats_at_once_and_survives_a_failed_beat() -> None:
+    calls: list[float] = []
+
+    async def beat() -> None:
+        calls.append(time.monotonic())
+        if len(calls) == 1:
+            raise ConnectionError("redis blip")
+
+    t0 = time.monotonic()
+    task = asyncio.create_task(run_heartbeat(beat, 0.1))
+    try:
+        await _until(_at_least(calls, 3), 5, "three beats")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert calls[0] - t0 < 0.05  # the first beat does not wait one interval
+
+
+def _at_least(calls: list[float], n: int) -> Callable[[], Awaitable[bool]]:
+    async def cond() -> bool:
+        return len(calls) >= n
+
+    return cond
+
+
+def test_heartbeat_settings_are_validated() -> None:
+    with pytest.raises(ValueError, match="heartbeat"):
+        WorkerSettings(redis_url="r", signing_secret="s", state_dir=Path("/x"), heartbeat_interval=5, heartbeat_ttl=5)
 
 
 def _check(redis_url: str, tmp_path: Path, *flags: str) -> subprocess.CompletedProcess[str]:
@@ -160,3 +194,39 @@ def test_check_nonzero_with_redis_down(tmp_path: Path) -> None:
     res = _check("redis://127.0.0.1:1/0", tmp_path)
     assert res.returncode != 0
     assert "cannot reach Redis" in res.stderr
+
+
+async def _make_db(path: Path) -> str:
+    from plecost.database.engine import make_engine
+    from plecost.database.models import Base
+
+    url = f"sqlite+aiosqlite:///{path}"
+    engine = make_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    finally:
+        await engine.dispose()
+    return url
+
+
+async def test_check_with_a_readable_db_url_is_ok(redis_url: str, tmp_path: Path) -> None:
+    url = await _make_db(tmp_path / "ok.db")
+    res = _check(redis_url, tmp_path, "--db-url", url)
+    assert res.returncode == 0, res.stderr
+
+
+def test_check_fails_when_the_db_url_cannot_be_read(redis_url: str, tmp_path: Path) -> None:
+    missing = _check(redis_url, tmp_path, "--db-url", f"sqlite+aiosqlite:///{tmp_path}/missing.db")
+    garbage = tmp_path / "garbage.db"
+    garbage.write_text("this is not a sqlite file" * 100)
+    broken = _check(redis_url, tmp_path, "--db-url", f"sqlite+aiosqlite:///{garbage}")
+    for res in (missing, broken):
+        assert res.returncode != 0
+        assert "cannot read the CVE database" in res.stderr
+    assert not (tmp_path / "missing.db").exists()  # the check must not create it
+
+
+def test_check_without_db_url_only_checks_redis(redis_url: str, tmp_path: Path) -> None:
+    res = _check(redis_url, tmp_path)
+    assert res.returncode == 0

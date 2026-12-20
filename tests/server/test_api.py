@@ -3,17 +3,19 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 import socket
 import subprocess
 import sys
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 import httpx
 import pytest
 
+from plecost.server import app as app_module
 from plecost.server.app import create_app
 from plecost.server.settings import ApiSettings
 from tests.server.test_worker import SECRET, worker_process
@@ -144,7 +146,56 @@ async def test_healthz_503_and_routes_503_when_redis_is_down() -> None:
         assert (await c.get("/v1/stats")).status_code == 401  # auth is checked first
 
 
+@contextmanager
+def _redis_on_port(port: int) -> Iterator[None]:
+    """A throwaway docker redis (context lighter) on a given port; always removed."""
+    name = f"plecost-test-late-redis-{secrets.token_hex(4)}"
+    run = subprocess.run(
+        ["docker", "--context", "lighter", "run", "-d", "--rm", "--name", name,
+         "-p", f"127.0.0.1:{port}:6379", "redis:7-alpine"],
+        check=False, capture_output=True, text=True, timeout=120,
+    )  # fmt: skip
+    assert run.returncode == 0, run.stderr
+    try:
+        yield
+    finally:
+        subprocess.run(["docker", "--context", "lighter", "stop", "-t", "1", name], check=False, capture_output=True)
+
+
+async def test_api_recovers_when_redis_comes_up_after_the_api_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(app_module, "RECONNECT_DELAY", 0.3)
+    port = _free_port()
+    async with api(f"redis://127.0.0.1:{port}/0") as c:
+        assert (await c.get("/healthz")).status_code == 503
+        assert (await c.get("/v1/stats", headers=AUTH)).status_code == 503
+        with _redis_on_port(port):
+            async with asyncio.timeout(60):
+                while (await c.get("/healthz")).status_code != 200:
+                    await asyncio.sleep(0.3)
+            r = await c.post("/v1/scans", headers=AUTH, json={"url": "http://x.test"})
+            assert r.status_code == 202, r.text
+            assert (await c.get("/v1/stats", headers=AUTH)).status_code == 200
+
+
 # --- with a real worker ---------------------------------------------------------------------------
+
+
+async def test_running_scan_is_lost_after_the_configured_idle_timeout(
+    redis_url: str, slow_fake_wordpress: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(app_module, "LOST_MARGIN", 0)  # threshold = idle_timeout seconds
+    async with api(redis_url, idle_timeout=2) as short, api(redis_url) as default:
+        with worker_process(redis_url, tmp_path, "--allow-private-networks") as proc:
+            r = await short.post("/v1/scans", headers=AUTH, json={"url": slow_fake_wordpress, "force": True})
+            scan_id = r.json()["id"]
+            await _poll(short, scan_id, lambda s: s == "running", timeout=60)
+            proc.kill()  # our own PID: progress stops updating
+            proc.wait()
+            state = await _poll(short, scan_id, lambda s: s == "lost", timeout=30)
+            assert state["status"] == "lost"
+            # the default threshold (60 s) still says running
+            assert (await default.get(f"/v1/scans/{scan_id}", headers=AUTH)).json()["status"] == "running"
+            await short.delete(f"/v1/scans/{scan_id}", headers=AUTH)
 
 
 async def test_post_poll_done_with_valid_report_and_sarif(

@@ -10,11 +10,18 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
-import uvicorn
 
-from plecost.server.app import create_app
-from plecost.server.settings import ApiSettings, WorkerSettings
-from plecost.server.tasks import build_worker
+from plecost.server.settings import (
+    BUILTIN_MAX_CONCURRENCY,
+    BUILTIN_MAX_RATE_LIMIT,
+    BUILTIN_MAX_RESPONSE_BYTES,
+    BUILTIN_MAX_TIMEOUT,
+    ApiSettings,
+    WorkerSettings,
+)
+
+# Heavy imports (fastapi, uvicorn, streaq) live inside the commands: main() must be able to print the
+# missing-extra message before anything imports them.
 
 _REQUIRED_MODULES = ("fastapi", "uvicorn", "streaq")
 MISSING_EXTRA_MESSAGE = (
@@ -38,6 +45,14 @@ ScanTimeout = Annotated[
     int,
     typer.Option("--scan-timeout", envvar="PLECOST_SCAN_TIMEOUT", help="Max seconds per scan."),
 ]
+IdleTimeout = Annotated[
+    int,
+    typer.Option(
+        "--idle-timeout",
+        envvar="PLECOST_IDLE_TIMEOUT",
+        help="Seconds before a stuck queue message is reclaimed (set the same value on api and workers).",
+    ),
+]
 
 
 def api_settings(
@@ -52,8 +67,9 @@ def api_settings(
     max_rate_limit: int,
     max_response_bytes: int,
     scan_timeout: int,
+    idle_timeout: int = 60,
 ) -> ApiSettings:
-    """Pure builder: raises ValueError on a missing or short token or a missing secret."""
+    """Pure builder: raises ValueError on a missing or short token, a missing secret or a ceiling above the built-in maximum."""
     return ApiSettings(
         redis_url=redis_url,
         api_token=api_token or "",
@@ -65,6 +81,7 @@ def api_settings(
         max_rate_limit=max_rate_limit,
         max_response_bytes=max_response_bytes,
         scan_timeout=scan_timeout,
+        idle_timeout=idle_timeout,
     )
 
 
@@ -80,6 +97,8 @@ def worker_settings(
     scan_timeout: int,
     shutdown_grace: int,
     idle_timeout: int,
+    heartbeat_interval: float = 10.0,
+    heartbeat_ttl: int = 30,
 ) -> WorkerSettings:
     """Pure builder: raises ValueError on a missing secret or max_scans < 1."""
     return WorkerSettings(
@@ -93,6 +112,8 @@ def worker_settings(
         scan_timeout=scan_timeout,
         shutdown_grace=shutdown_grace,
         idle_timeout=idle_timeout,
+        heartbeat_interval=heartbeat_interval,
+        heartbeat_ttl=heartbeat_ttl,
     )
 
 
@@ -122,32 +143,33 @@ def api(
         typer.Option(
             "--max-concurrency",
             envvar="PLECOST_MAX_CONCURRENCY",
-            help="Ceiling for a request's concurrency.",
+            help=f"Ceiling for a request's concurrency; lowers the built-in maximum of {BUILTIN_MAX_CONCURRENCY}.",
         ),
-    ] = 50,
+    ] = BUILTIN_MAX_CONCURRENCY,
     max_timeout: Annotated[
         int,
         typer.Option(
-            "--max-timeout", envvar="PLECOST_MAX_TIMEOUT", help="Ceiling for a request's timeout."
+            "--max-timeout", envvar="PLECOST_MAX_TIMEOUT", help=f"Ceiling for a request's timeout; lowers the built-in maximum of {BUILTIN_MAX_TIMEOUT}."
         ),
-    ] = 120,
+    ] = BUILTIN_MAX_TIMEOUT,
     max_rate_limit: Annotated[
         int,
         typer.Option(
             "--max-rate-limit",
             envvar="PLECOST_MAX_RATE_LIMIT",
-            help="Ceiling for a request's rate_limit.",
+            help=f"Ceiling for a request's rate_limit; lowers the built-in maximum of {BUILTIN_MAX_RATE_LIMIT}.",
         ),
-    ] = 100,
+    ] = BUILTIN_MAX_RATE_LIMIT,
     max_response_bytes: Annotated[
         int,
         typer.Option(
             "--max-response-bytes",
             envvar="PLECOST_MAX_RESPONSE_BYTES",
-            help="Ceiling for a request's max_response_bytes.",
+            help=f"Ceiling for a request's max_response_bytes; lowers the built-in maximum of {BUILTIN_MAX_RESPONSE_BYTES}.",
         ),
-    ] = 16 * 1024 * 1024,
+    ] = BUILTIN_MAX_RESPONSE_BYTES,
     scan_timeout: ScanTimeout = 7200,
+    idle_timeout: IdleTimeout = 60,
 ) -> None:
     """Run the REST API."""
     try:
@@ -162,9 +184,14 @@ def api(
             max_rate_limit=max_rate_limit,
             max_response_bytes=max_response_bytes,
             scan_timeout=scan_timeout,
+            idle_timeout=idle_timeout,
         )
     except ValueError as exc:
         raise _fail(str(exc)) from exc
+    import uvicorn
+
+    from plecost.server.app import create_app
+
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
 
 
@@ -173,6 +200,12 @@ async def _ping(redis_url: str) -> None:
 
     async with coredis.Redis.from_url(redis_url) as client:
         await client.ping()
+
+
+async def _db_error(db_url: str) -> str | None:
+    from plecost.database.update import db_status
+
+    return (await db_status(db_url)).error
 
 
 @app.command()
@@ -216,17 +249,31 @@ def worker(
             help="Seconds running scans get to finish on shutdown.",
         ),
     ] = 300,
-    idle_timeout: Annotated[
+    idle_timeout: IdleTimeout = 60,
+    heartbeat_interval: Annotated[
+        float,
+        typer.Option(
+            "--heartbeat-interval",
+            envvar="PLECOST_HEARTBEAT_INTERVAL",
+            help="Seconds between worker heartbeats (advanced).",
+            hidden=True,
+        ),
+    ] = 10.0,
+    heartbeat_ttl: Annotated[
         int,
         typer.Option(
-            "--idle-timeout",
-            envvar="PLECOST_IDLE_TIMEOUT",
-            help="Seconds before a stuck queue message is reclaimed.",
+            "--heartbeat-ttl",
+            envvar="PLECOST_HEARTBEAT_TTL",
+            help="Seconds a worker heartbeat lives in Redis (advanced).",
+            hidden=True,
         ),
-    ] = 60,
+    ] = 30,
     check: Annotated[
         bool,
-        typer.Option("--check", help="Validate settings, build the worker, ping Redis, exit."),
+        typer.Option(
+            "--check",
+            help="Validate settings, build the worker, ping Redis (and read --db-url if given), exit.",
+        ),
     ] = False,
 ) -> None:
     """Run a scan worker."""
@@ -242,9 +289,13 @@ def worker(
             scan_timeout=scan_timeout,
             shutdown_grace=shutdown_grace,
             idle_timeout=idle_timeout,
+            heartbeat_interval=heartbeat_interval,
+            heartbeat_ttl=heartbeat_ttl,
         )
     except ValueError as exc:
         raise _fail(str(exc)) from exc
+    from plecost.server.tasks import build_worker
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     server, _ = build_worker(settings)
     if check:
@@ -252,6 +303,10 @@ def worker(
             asyncio.run(_ping(settings.redis_url))
         except Exception as exc:
             raise _fail(f"cannot reach Redis at {settings.redis_url}: {exc}") from exc
+        if settings.db_url is not None:
+            error = asyncio.run(_db_error(settings.db_url))
+            if error is not None:
+                raise _fail(f"cannot read the CVE database at {settings.db_url}: {error}")
         typer.echo("ok")
         return
     server.run_sync()

@@ -11,7 +11,7 @@ runner = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1"})
 
 API_FLAGS = [
     "--redis-url", "--api-token", "--signing-secret", "--host", "--port", "--max-concurrency",
-    "--max-timeout", "--max-rate-limit", "--max-response-bytes", "--scan-timeout",
+    "--max-timeout", "--max-rate-limit", "--max-response-bytes", "--scan-timeout", "--idle-timeout",
 ]  # fmt: skip
 WORKER_FLAGS = [
     "--redis-url", "--signing-secret", "--max-scans", "--db-url", "--allow-private-networks",
@@ -129,3 +129,55 @@ def test_import_plecost_loads_no_server_deps() -> None:
         [sys.executable, "-c", code], check=False, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("flag", "builtin"),
+    [("--max-concurrency", 50), ("--max-timeout", 120), ("--max-rate-limit", 100),
+     ("--max-response-bytes", 16 * 1024 * 1024)],
+)  # fmt: skip
+def test_ceiling_flags_say_they_only_lower_and_reject_a_higher_value(flag: str, builtin: int) -> None:
+    helptext = " ".join(runner.invoke(cli.app, ["api", "--help"]).output.split())
+    assert f"lowers the built-in maximum of {builtin}" in helptext
+    result = runner.invoke(
+        cli.app, ["api", "--signing-secret", "s", "--api-token", TOKEN, flag, str(builtin + 1)]
+    )
+    assert result.exit_code == 2
+    assert f"can only lower the built-in maximum of {builtin}" in result.output
+
+
+def test_builtin_maximums_match_the_request_model_bounds() -> None:
+    from plecost.server import settings
+    from plecost.server.models import ScanRequest
+
+    def le(name: str) -> object:
+        return next(m.le for m in ScanRequest.model_fields[name].metadata if hasattr(m, "le"))
+
+    assert le("concurrency") == settings.BUILTIN_MAX_CONCURRENCY
+    assert le("timeout") == settings.BUILTIN_MAX_TIMEOUT
+    assert le("rate_limit") == settings.BUILTIN_MAX_RATE_LIMIT
+    assert le("max_response_bytes") == settings.BUILTIN_MAX_RESPONSE_BYTES
+
+
+def test_api_idle_timeout_flag_and_env_reach_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, object]] = []
+
+    def stop(**kwargs: object) -> cli.ApiSettings:
+        seen.append(kwargs)
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(cli, "api_settings", stop)
+    base = ["api", "--signing-secret", "s", "--api-token", TOKEN]
+    runner.invoke(cli.app, base, env={"PLECOST_IDLE_TIMEOUT": "15"})
+    runner.invoke(cli.app, [*base, "--idle-timeout", "20"], env={"PLECOST_IDLE_TIMEOUT": "15"})
+    assert [g["idle_timeout"] for g in seen] == [15, 20]
+
+
+def test_cli_module_imports_no_heavy_dependency() -> None:
+    """The guard in main() can only run if importing the cli module loads no server dependency."""
+    code = (
+        "import sys; sys.modules['fastapi'] = None; sys.modules['uvicorn'] = None;"
+        "sys.modules['streaq'] = None; import plecost.server.cli"
+    )
+    result = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

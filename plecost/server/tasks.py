@@ -6,7 +6,7 @@ import dataclasses
 import logging
 import os
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -25,7 +25,6 @@ from plecost.server.settings import WorkerSettings
 
 logger = logging.getLogger("plecost.server")
 
-HEARTBEAT_INTERVAL = 10.0
 RESULT_TTL = 86400  # same as the progress keys
 TOTAL_TIMEOUT_MARGIN = 60  # the scan ends this many seconds before streaq's hard timeout
 
@@ -43,6 +42,16 @@ class ScanOutput(BaseModel):
 
     report: ScanReport
     sarif: JsonValue
+
+
+async def run_heartbeat(beat: Callable[[], Awaitable[None]], interval: float) -> None:
+    """Call `beat` right away, then every `interval` s. A failed beat is logged and retried, never fatal."""
+    while True:
+        try:
+            await beat()
+        except Exception:  # a Redis blip must not stop the heartbeat for good
+            logger.exception("worker heartbeat failed")
+        await asyncio.sleep(interval)
 
 
 def effective_total_timeout(total_timeout: float | None, scan_timeout: int) -> float:
@@ -79,13 +88,11 @@ def build_worker(settings: WorkerSettings) -> tuple[Worker[None], RunScanTask]:
     @asynccontextmanager
     async def lifespan() -> AsyncIterator[None]:
         async def beat() -> None:
-            while True:
-                await progress.write_worker_heartbeat(
-                    worker.redis, worker.id, settings.max_scans, worker.running()
-                )
-                await asyncio.sleep(HEARTBEAT_INTERVAL)
+            await progress.write_worker_heartbeat(
+                worker.redis, worker.id, settings.max_scans, worker.running(), settings.heartbeat_ttl
+            )
 
-        task = asyncio.create_task(beat())
+        task = asyncio.create_task(run_heartbeat(beat, settings.heartbeat_interval))
         try:
             yield
         finally:
