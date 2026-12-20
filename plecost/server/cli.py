@@ -171,11 +171,8 @@ def api(
 async def _ping(redis_url: str) -> None:
     import coredis
 
-    client = coredis.Redis.from_url(redis_url)
-    try:
+    async with coredis.Redis.from_url(redis_url) as client:
         await client.ping()
-    finally:
-        client.connection_pool.disconnect()
 
 
 @app.command()
