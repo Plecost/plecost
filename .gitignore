@@ -69,4 +69,6 @@ docs/superpowers/
 
 # Private: internal knowledge vault and raw benchmark output (kept locally, not published)
 vault/
-tools/bench-results/*/raw/
+tools/bench-results/**
+!tools/bench-results/**/
+!tools/bench-results/**/*.md
