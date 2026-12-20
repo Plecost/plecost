@@ -1,0 +1,124 @@
+[   5.1s] running on A: status=running result_by_id TIMEOUT(2s)
+[   5.1s] SIGKILLed worker A pid 87780
+[   7.2s] just after kill: status=running result_by_id TIMEOUT(2s)
+[  19.3s] 10s after kill, no live worker: status=running result_by_id TIMEOUT(2s)
+[  19.3s] started worker B (idle_timeout=10)
+[  24.4s] poll0: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  29.6s] poll1: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  34.7s] poll2: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  39.8s] poll3: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  44.9s] poll4: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  50.0s] poll5: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  55.1s] poll6: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  60.2s] poll7: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  65.3s] poll8: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  70.4s] poll9: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+[  75.5s] poll10: status=done success=False exception=StreaqError('Max retry attempts reached for task!') tries=2 worker=B
+  + Exception Group Traceback (most recent call last):
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/run_worker.py", line 4, in <module>
+  |     build(conc, pre, idle).run_sync()
+  |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 544, in run_sync
+  |     run(
+  |     ~~~^
+  |         self.run_async,
+  |         ^^^^^^^^^^^^^^^
+  |         backend=self.anyio_backend,
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         backend_options=self.anyio_kwargs,
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     )
+  |     ^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_core/_eventloop.py", line 83, in run
+  |     return async_backend.run(func, args, {}, backend_options)
+  |            ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2621, in run
+  |     return runner.run(wrapper())
+  |            ~~~~~~~~~~^^^^^^^^^^^
+  |   File "/Users/cr0hn/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13/asyncio/runners.py", line 118, in run
+  |     return self._loop.run_until_complete(task)
+  |            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  |   File "/Users/cr0hn/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13/asyncio/base_events.py", line 725, in run_until_complete
+  |     return future.result()
+  |            ~~~~~~~~~~~~~^^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 2604, in wrapper
+  |     return await func(*args)
+  |            ^^^^^^^^^^^^^^^^^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 558, in run_async
+  |     async with self, self.lifespan as context:
+  |                ^^^^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_core/_contextmanagers.py", line 184, in __aexit__
+  |     return cast(_ExitT_co, await cm.__aexit__(exc_type, exc_val, exc_tb))
+  |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/cr0hn/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13/contextlib.py", line 235, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 340, in __asynccontextmanager__
+  |     async with AsyncExitStack() as stack:
+  |                ~~~~~~~~~~~~~~^^
+  |   File "/Users/cr0hn/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13/contextlib.py", line 768, in __aexit__
+  |     raise exc
+  |   File "/Users/cr0hn/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13/contextlib.py", line 751, in __aexit__
+  |     cb_suppress = await cb(*exc_details)
+  |                   ^^^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/cr0hn/.local/share/uv/python/cpython-3.13.13-macos-aarch64-none/lib/python3.13/contextlib.py", line 235, in __aexit__
+  |     await self.gen.athrow(value)
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/client/basic.py", line 896, in __asynccontextmanager__
+  |     async with self.connection_pool:
+  |                ^^^^^^^^^^^^^^^^^^^^
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/pool/_base.py", line 159, in __aexit__
+  |     await tg.__aexit__(exc_type, exc_val, exc_tb)
+  |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+  |     raise BaseExceptionGroup(
+  |         "unhandled errors in a TaskGroup", self._exceptions
+  |     ) from None
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Exception Group Traceback (most recent call last):
+    |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/client/basic.py", line 897, in __asynccontextmanager__
+    |     yield self
+    |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 360, in __asynccontextmanager__
+    |     yield self
+    |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 589, in run_async
+    |     async with create_task_group() as tg:
+    |                ~~~~~~~~~~~~~~~~~^^
+    |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_backends/_asyncio.py", line 871, in __aexit__
+    |     raise BaseExceptionGroup(
+    |         "unhandled errors in a TaskGroup", self._exceptions
+    |     ) from None
+    | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+    +-+---------------- 1 ----------------
+      | Traceback (most recent call last):
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/anyio/_core/_tasks.py", line 327, in _run_coro
+      |     retval = await self._coro
+      |              ^^^^^^^^^^^^^^^^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 762, in producer
+      |     entries = await reader(count, block=True)
+      |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/streaq/worker.py", line 698, in _read_streams_legacy
+      |     return await self.redis.xreadgroup(
+      |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |     ...<5 lines>...
+      |     )
+      |     ^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/client/basic.py", line 908, in execute_command
+      |     return await self.retry_policy.call_with_retries(
+      |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      |     ...<4 lines>...
+      |     )
+      |     ^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/retry.py", line 92, in call_with_retries
+      |     return await func()
+      |            ^^^^^^^^^^^^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/client/basic.py", line 975, in _execute_command
+      |     reply = await request
+      |             ^^^^^^^^^^^^^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/connection/_request.py", line 92, in get_result
+      |     return self._result_or_exc()
+      |            ~~~~~~~~~~~~~~~~~~~^^
+      |   File "/Users/cr0hn/Dropbox/Projects/plecost/plecost/tools/streaq-spike/.venv/lib/python3.13/site-packages/coredis/connection/_request.py", line 97, in _result_or_exc
+      |     raise self._exc
+      | coredis.exceptions.StreamConsumerGroupError: No such key 'streaq:v8:default:queues:normal' or consumer group 'workers' in XREADGROUP with GROUP option
+      +------------------------------------
+[  82.6s] poll11: status=None result_by_id TIMEOUT(2s)
+[  89.7s] poll12: status=None result_by_id TIMEOUT(2s)
+[  96.8s] poll13: status=None result_by_id TIMEOUT(2s)
