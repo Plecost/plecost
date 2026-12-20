@@ -146,11 +146,12 @@ def _is_ip(host: str) -> bool:
     return True
 
 
-# Block pages of a WAF or front proxy: the nginx default 403 page (what ModSecurity + OWASP CRS on nginx
-# returns; its audit log shows an empty body, the page is nginx's own) or an explicit block message.
-# Apache's own 403 ("Apache/x Server at") does not match, so origin directory 403s are not counted.
-# shortcut: an nginx origin's own 403s match too, tell them apart only if that FP shows up.
-_WAF_BLOCK_RE = re.compile(rb"<center>\s*nginx|mod_?security|request blocked|access denied|blocked by", re.I)
+# Block pages of a WAF or front proxy: the bare nginx 403 page (`Server: nginx`, `<center>nginx</center>`, no version)
+# that ModSecurity + OWASP CRS on nginx returns, or an explicit block message. Measured: an nginx origin with
+# server_tokens on answers its own 403s with `nginx/<version>`, so those do not match; Apache's page does not either.
+# shortcut: an origin with server_tokens off has the identical page; learn_origin_403() excludes it when the
+# baseline path answers 403, otherwise such origins may be over-counted.
+_WAF_BLOCK_RE = re.compile(rb"<center>\s*nginx\s*</center>|mod_?security|request blocked|access denied|blocked by", re.I)
 
 
 class PlecostHTTPClient:
@@ -185,6 +186,7 @@ class PlecostHTTPClient:
             headers={"user-agent": ua, "accept-encoding": "gzip, deflate"},
             follow_redirects=False,  # redirects are followed in _request, capped and guarded
         )
+        self.origin_403_body: bytes | None = None  # the origin's own 403 page for a benign path
         self.waf_blocks = 0  # 403 responses with a front-proxy/WAF block page (the pre-flight 403 aborts the scan)
         self.blocked: dict[str, str] = {}  # host -> url of the first refused request (read by the scheduler)
         self.out_of_scope: dict[str, str] = {}  # host -> url of the first request refused by --scope
@@ -273,8 +275,16 @@ class PlecostHTTPClient:
             await asyncio.sleep(random.uniform(0.5, 2.0))
 
     def _count_waf_block(self, r: httpx.Response) -> None:
-        if r.status_code == 403 and _WAF_BLOCK_RE.search(r.content[:4096]):
+        if r.status_code == 403 and _WAF_BLOCK_RE.search(r.content[:4096]) and r.content != self.origin_403_body:
             self.waf_blocks += 1
+
+    async def learn_origin_403(self, url: str) -> None:
+        """Request a benign path; if the origin itself answers 403, its page is never a WAF block."""
+        before = self.waf_blocks
+        r = await self.get(url)
+        if r.status_code == 403:
+            self.origin_403_body = r.content
+            self.waf_blocks = before
 
     def _record_blocked(self, request: httpx.Request) -> None:
         if len(self.blocked) < MAX_BLOCKED_HOSTS:

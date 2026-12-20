@@ -107,3 +107,15 @@ Cache: responses carry `Cache-Control: public, max-age=60` and `X-Cache-Status` 
 - Repository HEAD moved from `49544bc` to `6220e9b` during the first runs (docs, a locale string, version bump); scan code unchanged.
 - Nuclei regenerates `~/Library/Application Support/nuclei/.templates-config.json` when pointed at a template dir; I deleted and let it rewrite it (it now points at the scratch dir). `wpprobe` (v0.13.0) was installed with `go install` into `~/go/bin` and its Wordfence data downloaded; both stay.
 - Cleanup: containers, networks and volumes of the three targets were removed, plus the three images pulled today (`wordpress:latest`, `wpscanteam/wpscan`, `owasp/modsecurity-crs:nginx`); `wordpress:6.6`, `wordpress:cli`, `mysql:8.0` were already present and stay.
+
+## WAF block counting, verified
+
+Commit `82d64e7` counted 403 responses with an nginx-looking page as WAF blocks, from an inferred page. Verified against real targets (WordPress latest installed with wp-cli, core only, no extra plugins; `owasp/modsecurity-crs:nginx` paranoia 1 with the same proxy template and cache as "WAF setup"; Plecost fast, throwaway DB):
+
+- Real CRS 403 (rule 949110): `Server: nginx`, `Content-Length: 146`, body `<html>\r\n<head><title>403 Forbidden</title></head>\r\n<body>\r\n<center><h1>403 Forbidden</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n`. The inferred regex matches it, so detection itself was right.
+- Behind CRS: `waf_blocked_requests` 83 in the first run against 83 transactions with rule 949110 in the ModSecurity audit log (84 proxy 403s: the extra one is the Apache origin's own directory 403, correctly not counted); a second run gave 93 against 93.
+- nginx 1.30.9 origin + php-fpm, no WAF (plain `try_files` WordPress config): the old code counted 1 false block (`/wp-content/uploads/`, a directory without index: `Server: nginx/1.30.9`, same page with `<center>nginx/1.30.9</center>`, 153 bytes) and raised PC-WAF-002.
+- Fix: the pattern now needs the bare `<center>nginx</center>` (CRS sends no version; an origin with `server_tokens on` does), and at scan start Plecost requests `/wp-content/uploads/`; if the origin answers 403 there, that exact body is never counted. This covers an origin with `server_tokens off`, whose page equals the CRS page byte for byte.
+- After the fix: nginx origin with tokens on 0, tokens off 0, behind CRS 93 of 93 in the audit log.
+- Limit: a tokens-off nginx origin whose baseline path does not answer 403 (directory missing or with an index) and that denies other paths with its default page can still be over-counted; a CRS page is indistinguishable from it by content alone.
+- Cleanup: compose project, volumes and network removed; images pulled for this check (`owasp/modsecurity-crs:nginx`, `wordpress:latest`, `wordpress:fpm`, `nginx:stable`) removed.

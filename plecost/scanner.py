@@ -227,6 +227,7 @@ class Scanner:
         async with PlecostHTTPClient(scan_opts) as http:
             blocked = await self._check_access(ctx, http)
             if not blocked:
+                await self._learn_origin_403(ctx, http)
                 await scheduler.run(ctx, http)
                 self._note_waf_blocks(ctx, http)
             elif ctx._ssl_verify_failed:
@@ -239,8 +240,17 @@ class Scanner:
             async with PlecostHTTPClient(scan_opts) as http:
                 blocked = await self._check_access(ctx, http)
                 if not blocked:
+                    await self._learn_origin_403(ctx, http)
                     await scheduler.run(ctx, http)
                     self._note_waf_blocks(ctx, http)
+
+    @staticmethod
+    async def _learn_origin_403(ctx: ScanContext, http: PlecostHTTPClient) -> None:
+        """A directory without an index answers 403 from the origin itself; remember that page."""
+        try:
+            await http.learn_origin_403(ctx.url + "/wp-content/uploads/")
+        except Exception:
+            pass  # no baseline: block pages are judged by their content alone
 
     @staticmethod
     def _note_waf_blocks(ctx: ScanContext, http: PlecostHTTPClient) -> None:
