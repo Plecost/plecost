@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "plecost"
-version = "4.10.0"
+version = "4.11.0"
 description = "Black-box WordPress security scanner: vulnerable plugins and themes, exposed files and signs of compromise, as a CLI and an async Python library"
 readme = "README.md"
 license = {text = "PolyForm-Shield-1.0.0 AND LicenseRef-Plecost-Server-1.0"}

@@ -318,6 +318,7 @@ def worker(
     from plecost.server.tasks import build_worker
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per scan request would flood the worker log
     server, _ = build_worker(settings)
     warning = _proxy_warning(settings)
     if warning is not None:

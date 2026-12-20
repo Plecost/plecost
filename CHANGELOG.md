@@ -1,3 +1,20 @@
+## [4.11.0] — 2026-12-20
+
+### Added
+- **`plecost-server`: REST API and distributed workers** (`pip install "plecost[server]"`). `plecost-server api` (FastAPI) queues scans in Redis Streams through streaq; `plecost-server worker` runs them, `--max-scans` at a time (default 4). Run as many api and worker instances as needed behind a load balancer; workers pull work, so load spreads by itself. Needs Redis 7+ or Valkey.
+  - Endpoints: `POST /v1/scans`, `GET /v1/scans/{id}` (status, per-module progress, JSON report), `GET /v1/scans/{id}/sarif`, `DELETE /v1/scans/{id}` (cancel), `GET /v1/stats` (queued, running, workers, capacity), `GET /healthz`. Bearer token auth (also on `/docs` and `/openapi.json`); statuses `queued`, `running`, `done`, `failed`, `cancelled`, `lost`; results kept 24 h.
+  - Typed request and report models; the OpenAPI schema is published in `docs/openapi.json` and contract-tested.
+  - Every option is a CLI flag with an environment variable fallback. Operator-only settings stay on the worker: `--allow-private-networks`, `--proxy`, the CVE database URL; brute-force passwords are sent inline and written to a temporary file the worker deletes. Operator ceilings can only lower the built-in request limits.
+  - Graceful shutdown (`--shutdown-grace`), `worker --check` for health probes (Redis, and the CVE database when `--db-url` is set), worker heartbeats, a warning when a proxy makes the SSRF guard advisory.
+  - Guide: `docs/server.md` (docker-compose with two workers, Kubernetes notes, security); also in `llms.txt`.
+- **Docker image with everything**: `ghcr.io/plecost/plecost` now ships the complete Python package with every optional dependency (uvloop, asyncpg, plecost-server); run the server with `--entrypoint plecost-server`.
+
+### License
+- `plecost/server/` has its own license (`plecost/server/LICENSE`): free only for an organization running it on its own infrastructure, with its own staff, to scan its own sites. A consultancy installing it at a client, or running it for its clients, needs a commercial license even if it charges nothing. The CLI and the library stay under PolyForm Shield 1.0.0.
+
+### Tests
+- `plecost/server/` is covered at 100% of lines and branches (enforced by `make check` and CI), with real Redis and real api/worker processes; property tests for request validation; a Docker E2E suite (`PLECOST_FUNCTIONAL_TESTS=1`) that drives the published image, two workers and the vulnerable lab over HTTP only.
+
 ## [4.10.0] — 2026-12-20
 
 4.9 was never published: this release contains everything since 4.8.0.

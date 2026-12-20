@@ -24,6 +24,7 @@ A WordPress site is mostly other people's code: a core, a theme and a dozen plug
 - **Site owners and agencies**: run it against your own sites, read the findings in order of severity, follow the remediation text of each one.
 - **CI and monitoring**: one command, a SARIF report for GitHub code scanning and an exit code a pipeline can gate on.
 - **Developers**: an async Python library with the same engine, progress callbacks and typed results.
+- **Platforms and internal teams**: `plecost-server`, a REST API with a typed OpenAPI schema and workers you scale out behind Redis, so other programs can queue scans and read the results ([REST API server](#rest-api-server)).
 
 It does:
 
@@ -53,24 +54,48 @@ Python 3.12, 3.13, 3.14 or 3.15. The unit and contract suites pass on each of th
 pip install plecost                 # SQLite CVE database
 pip install "plecost[postgres]"     # adds asyncpg for a PostgreSQL CVE database
 pip install "plecost[fast]"         # adds uvloop (used automatically when installed)
+pip install "plecost[server]"       # adds plecost-server: REST API and workers (needs Redis 7+)
 ```
 
-From source (this is version 4.10):
+From source (this is version 4.11):
 
 ```bash
 git clone https://github.com/Plecost/plecost && cd plecost
 pip install -e ".[dev]"
 ```
 
-Docker:
+### Docker
+
+The image `ghcr.io/plecost/plecost` is published for every release and for `main`. It has the complete Python package with every optional dependency (uvloop, the PostgreSQL driver and plecost-server); Redis and PostgreSQL run outside it. It is built on `python:3.13-slim`, and `docker build -t plecost .` builds the same image from a checkout.
+
+The CLI: the entrypoint is `plecost`, so everything after the image name is a normal Plecost command. The volume keeps the CVE database between runs.
 
 ```bash
-docker build -t plecost .
-docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost update-db
-docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost scan https://target.example
+docker run --rm -v "$HOME/.plecost:/root/.plecost" ghcr.io/plecost/plecost update-db
+docker run --rm -v "$HOME/.plecost:/root/.plecost" ghcr.io/plecost/plecost scan https://target.example
+docker run --rm -v "$HOME/.plecost:/root/.plecost" -v "$PWD:/out" ghcr.io/plecost/plecost \
+  scan https://target.example -o /out/report.json
 ```
 
-The entrypoint is `plecost`, so everything after the image name is a normal Plecost command, and the volume keeps the CVE database between runs. The image is built on `python:3.13-slim`.
+The REST API server: the same image with `--entrypoint plecost-server`, one container for the api, one or more for workers, and a Redis.
+
+```bash
+export PLECOST_API_TOKEN=$(openssl rand -hex 32) PLECOST_SIGNING_SECRET=$(openssl rand -hex 32)
+docker network create plecost
+docker run -d --name plecost-redis --network plecost redis:7-alpine
+docker run --rm --network plecost -v plecost-db:/root/.plecost ghcr.io/plecost/plecost update-db
+docker run -d --name plecost-api --network plecost -p 8000:8000 \
+  -e PLECOST_REDIS_URL=redis://plecost-redis:6379/0 -e PLECOST_API_TOKEN -e PLECOST_SIGNING_SECRET \
+  --entrypoint plecost-server ghcr.io/plecost/plecost api --host 0.0.0.0
+docker run -d --name plecost-worker --network plecost -v plecost-db:/root/.plecost \
+  -e PLECOST_REDIS_URL=redis://plecost-redis:6379/0 -e PLECOST_SIGNING_SECRET \
+  --entrypoint plecost-server ghcr.io/plecost/plecost worker
+
+curl -s -X POST http://127.0.0.1:8000/v1/scans -H "Authorization: Bearer $PLECOST_API_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"url": "https://target.example"}'
+```
+
+Start more workers with the same command and another `--name`. Workers refuse private and internal addresses; to scan a site on your own network add `-e PLECOST_ALLOW_PRIVATE_NETWORKS=true` to the worker. For production use a Redis with a password, keep the token and secret out of the shell history, and follow [docs/server.md](docs/server.md) (docker-compose with two workers, Kubernetes notes, security).
 
 ## First scan in one minute
 
