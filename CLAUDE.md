@@ -254,5 +254,5 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - `has_exploit` ya se muestra en el terminal reporter de plecost main (`reporters/terminal.py`) — no es un pending item
 
 ## License
-- PolyForm Noncommercial License 1.0.0 — free for non-commercial use; commercial use requires contacting cr0hn@cr0hn.com
-- Do NOT change to MIT or any open source license without explicit authorization
+- PolyForm Shield License 1.0.0 — free to use, including internal and paid-audit use; offering Plecost or plecost-db data as a competing product/service requires a commercial license (daniel@danielalfocea.com)
+- Do NOT change the license to MIT or any other license without explicit authorization

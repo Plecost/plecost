@@ -7,7 +7,7 @@ name = "plecost"
 version = "4.10.0"
 description = "The best black-box WordPress security scanner"
 readme = "README.md"
-license = {text = "PolyForm-Noncommercial-1.0.0"}
+license = {text = "PolyForm-Shield-1.0.0"}
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3.12",

@@ -1,6 +1,6 @@
 # Plecost
 
-> Black-box WordPress security scanner. CLI and async Python library. Finds exposed files, vulnerable plugins/themes (local CVE database), webshells and other signs of compromise without credentials on the target. License: PolyForm Noncommercial 1.0.0 (commercial use needs a license). Python >= 3.12. Source: https://github.com/Plecost/plecost
+> Black-box WordPress security scanner. CLI and async Python library. Finds exposed files, vulnerable plugins/themes (local CVE database), webshells and other signs of compromise without credentials on the target. License: PolyForm Shield 1.0.0 (offering it as a competing scanning product or service needs a commercial license). Python >= 3.12. Source: https://github.com/Plecost/plecost
 
 Only scan sites you are authorized to test.
 

@@ -8,7 +8,7 @@ Black-box WordPress security scanner: a CLI and an async Python library that fin
 [![CI](https://github.com/Plecost/plecost/actions/workflows/ci.yml/badge.svg)](https://github.com/Plecost/plecost/actions)
 [![PyPI](https://img.shields.io/pypi/v/plecost.svg)](https://pypi.org/project/plecost/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://python.org)
-[![License: PolyForm NC](https://img.shields.io/badge/License-PolyForm%20NC%201.0-lightgrey)](https://polyformproject.org/licenses/noncommercial/1.0.0/)
+[![License: PolyForm Shield](https://img.shields.io/badge/License-PolyForm%20Shield%201.0-lightgrey)](https://polyformproject.org/licenses/shield/1.0.0/)
 
 [Install](#install) · [First run](#first-run) · [CI](#run-it-in-ci) · [Modules](#scan-modules) · [CVE database](#cve-database) · [Library](#use-it-as-a-library) · [Compare](#how-plecost-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Support](#support)
 
@@ -449,18 +449,26 @@ Plecost runs inside commercial products, under a commercial license:
 
 Companies running Plecost in production are listed here at their own request. Publishing your security stack is a disclosure decision, and many organizations prefer not to make it — so this list is shorter than reality by design.
 
-Running Plecost in production and want your logo here? **cr0hn@cr0hn.com**
+Running Plecost in production and want your logo here? **daniel@danielalfocea.com**
 
 
 ## License
 
-Plecost is distributed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/).
+Plecost is distributed under the [PolyForm Shield License 1.0.0](https://polyformproject.org/licenses/shield/1.0.0/). The [LICENSE](LICENSE) file is the binding text; this is a plain-language summary only.
 
-**Free for:** personal security research, internal corporate audits, academic and educational use, open source projects, charitable and government organizations.
+**Free:**
+- personal use;
+- internal use by any company, including auditing its own sites;
+- security professionals and consultancies using Plecost as a tool in paid audits and pentests for their clients (they sell their work, not Plecost);
+- research and education;
+- redistribution with the license and notices.
 
-**Requires a commercial license for:** scanning-as-a-service, inclusion in a commercial product, or any use generating direct or indirect revenue.
+**Needs a commercial license:**
+- offering Plecost, or a product built on it, as a scanning product or service (SaaS, managed scanning, hosted API);
+- selling it or bundling it into a commercial product;
+- using the plecost-db vulnerability data (the published release files: `index.json`, `full.json`, patches) to feed another scanner, API, feed or database.
 
-For commercial licensing: **cr0hn@cr0hn.com** (Dani) · **ffranz@mrlooquer.com** (Fran)
+For commercial licensing: **daniel@danielalfocea.com**
 
 ### Commercial Licensees
 
