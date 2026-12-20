@@ -23,7 +23,7 @@ python3 -m mypy plecost/ --ignore-missing-imports
 
 ## Quick Scan Examples
 ```bash
-plecost scan https://target.com -v             # fast mode (default): top 150 plugins, top 50 themes
+plecost scan https://target.com -v             # fast mode (default): top 250 plugins, top 50 themes
 plecost scan https://target.com --deep -v      # full wordlist scan (4750+ plugins, 900+ themes)
 plecost scan https://target.com --force        # scan even if WordPress not detected
 plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
@@ -141,7 +141,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - Finding `PC-PRE-001` (module `pre-flight`) is emitted on block detection
 
 ## Scan Modes (Fast vs Deep)
-- `ScanOptions.deep = False` by default — queries top 150 plugins + top 50 themes ordered by `active_installs DESC`
+- `ScanOptions.deep = False` by default — queries top 250 plugins + top 50 themes ordered by `active_installs DESC`
 - `ScanOptions.deep = True` (CLI: `--deep`) — full wordlist (4750+ plugins, 900+ themes)
 - `CVEStore.get_plugins_wordlist(top_n)` / `get_themes_wordlist(top_n)` accept optional limit
 - `ThemesWordlist` has `active_installs` column; existing DBs get it via `_apply_sqlite_migrations()` in `update-db`

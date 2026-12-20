@@ -355,7 +355,7 @@ class ScanOptions:
     random_user_agent: bool = False
     verify_ssl: bool = True
     force: bool = False
-    deep: bool = False  # False = fast mode (top 150 plugins, top 50 themes); True = full wordlist
+    deep: bool = False  # False = fast mode (top 250 plugins, top 50 themes); True = full wordlist
     output: str | None = None
     db_url: str | None = None  # None = default SQLite at ~/.plecost/db/plecost.db
     module_options: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)  # holds secrets (WooCommerce consumer_secret)
@@ -372,7 +372,7 @@ class ScanOptions:
     # Consumed by modules (next wave); defaults keep the previous behaviour
     passive_only: bool = False  # only passive modules run; active ones are 'skipped'
     max_response_bytes: int | None = 2_000_000  # cap on response bodies read by modules
-    plugin_wordlist_size: int | None = None  # None = 150 in fast mode, all in deep mode
+    plugin_wordlist_size: int | None = None  # None = 250 in fast mode, all in deep mode
     theme_wordlist_size: int | None = None  # None = 50 in fast mode, all in deep mode
     max_evidence_chars: int | None = 4000  # cap on evidence strings stored in findings
     allow_private_networks: bool = True  # False (SaaS): refuse private/loopback/link-local targets on every hop

@@ -14,7 +14,7 @@ Only scan sites you are authorized to test.
 
 ## Run
 
-    plecost scan https://target.example                          # fast mode: top 150 plugins, top 50 themes
+    plecost scan https://target.example                          # fast mode: top 250 plugins, top 50 themes
     plecost scan https://target.example --deep                   # full wordlist; also sends a POST probe to PHP files in mu-plugins
     plecost scan https://target.example --force                  # scan even if WordPress is not detected
     plecost scan -T urls.txt --format json -o report.json        # many targets (one URL per line, # comments allowed)
@@ -73,7 +73,7 @@ Format `PC-<MODULE>-<NNN>`, stable and permanent (for example `PC-MCFG-001` wp-c
 - Run `plecost update-db` first. It verifies a signed index and fails if the signature is missing or invalid; `--allow-unsigned` / `PLECOST_DB_ALLOW_UNSIGNED=1` tolerates only a missing one.
 - Default `--fail-on` is `high`: a scan with a HIGH or CRITICAL finding exits 1 even though it worked. Use `--fail-on none` when you only want the report.
 - `--deep` is slow (full wordlists) and sends a POST probe; use it only with authorization.
-- Fast mode checks only the 150 most installed plugins and 50 themes by name, though plugins are also found passively and through REST namespaces.
+- Fast mode checks only the 250 most installed plugins and 50 themes by name, though plugins are also found passively and through REST namespaces.
 - A site that answers 403 to everything yields `blocked: true`, exit 3 and no SARIF run. Try `--user-agent` or another source address.
 - `--cookie` and `--http-auth` are sent only to the target host. Prefer `PLECOST_HTTP_AUTH` over putting the secret on the command line.
 - SARIF is limited to 20 targets per file; split larger target lists.
@@ -119,7 +119,7 @@ Only `url` is required. Order is API (new fields are appended). Presentation fla
 | module_timeout | float or None | None | (none) | Per-module deadline, seconds |
 | passive_only | bool | False | (none) | Only modules that read the home page and headers |
 | max_response_bytes | int or None | 2000000 | (none) | Cap on bodies read |
-| plugin_wordlist_size | int or None | None (150 fast, all deep) | --plugins N | Probe the N most installed plugins; N >= 0 |
+| plugin_wordlist_size | int or None | None (250 fast, all deep) | --plugins N | Probe the N most installed plugins; N >= 0 |
 | theme_wordlist_size | int or None | None (50 fast, all deep) | --themes N | Same for themes |
 | max_evidence_chars | int or None | 4000 | (none) | Cap on evidence strings |
 | allow_private_networks | bool | True | (none) | False refuses private, loopback and link-local targets |

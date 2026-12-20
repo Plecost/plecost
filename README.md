@@ -60,7 +60,7 @@ plecost update-db
 plecost scan https://target.example -v
 ```
 
-Fast mode is the default: the 150 most installed plugins and 50 most installed themes are probed. `--deep` probes the whole wordlist (4750+ plugins, 900+ themes) and enables the active webshell confirmation.
+Fast mode is the default: the 250 most installed plugins and 50 most installed themes are probed. `--deep` probes the whole wordlist (about 5,000 plugins and 1,000 themes) and enables the active webshell confirmation.
 
 The output below is real, from `plecost scan https://example.com --modules fingerprint,misconfigs` against a mocked site that serves a generator tag and a readable `wp-config.php` (header and detail panels trimmed):
 

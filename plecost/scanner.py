@@ -177,7 +177,7 @@ class Scanner:
         try:
             store = CVEStore.from_url(db_url)
             await store.check_schema()  # read-only: scans never migrate a shared DB
-            plugin_top_n = opts.plugin_wordlist_size if opts.plugin_wordlist_size is not None else (None if opts.deep else 150)
+            plugin_top_n = opts.plugin_wordlist_size if opts.plugin_wordlist_size is not None else (None if opts.deep else 250)
             theme_top_n = opts.theme_wordlist_size if opts.theme_wordlist_size is not None else (None if opts.deep else 50)
             plugin_wl = await store.get_plugins_wordlist(top_n=plugin_top_n)
             theme_wl = await store.get_themes_wordlist(top_n=theme_top_n)
