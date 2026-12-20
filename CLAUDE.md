@@ -2,6 +2,7 @@
 
 ## Conocimiento: vault
 - Decisiones, trampas, incidencias y estado viven en `vault/` (Progressive Disclosure): `vault/INDICE.md` → `vault/<carpeta>/<carpeta>.md` → nota. Bajar nivel a nivel, nunca grep por el vault.
+- `vault/` and `tools/bench-results/*/raw/` are gitignored (public repo): they live only locally (Dropbox). `/save` writes notes there; its git commit step does not apply.
 - Lo nuevo se guarda con `/save`; `python3 ~/.claude/skills/save/scripts/vault_check.py vault/` debe dar 0 problemas.
 
 ## Gestión del contexto

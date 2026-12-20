@@ -66,3 +66,7 @@ htmlcov/
 
 # Superpowers / Claude Code planning files
 docs/superpowers/
+
+# Private: internal knowledge vault and raw benchmark output (kept locally, not published)
+vault/
+tools/bench-results/*/raw/
