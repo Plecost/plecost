@@ -135,7 +135,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 - `GITHUB_TOKEN` — GitHub token for `update-db` downloads (avoids rate limiting)
 
 ## SSRF guard and signed index (4.9.0)
-- `allow_private_networks=False` installs a guarded httpcore backend (connect-time IP check); env proxies are ignored in that mode (see the `allow_private_networks` docstring); a blocked destination yields a `pre-flight` error of kind `blocked`
+- `allow_private_networks=False` installs a guarded httpcore backend (connect-time IP check) only when no proxy is in use: `proxy` or HTTP(S)_PROXY/ALL_PROXY in the environment turn the guard into an advisory DNS check (`engine/http_client.py` `_guarded`), because the proxy resolves the target and must enforce egress itself; a blocked destination yields a `pre-flight` error of kind `blocked`
 - `update-db` verifies `index.json.sig` (Ed25519, `TRUSTED_INDEX_KEYS` in `database/downloader.py`) and fails closed; escape hatch `PLECOST_DB_ALLOW_UNSIGNED=1` / `--allow-unsigned`
 - New retry code uses `tenacity`; `cryptography`, `tenacity`, `httpx<0.29`, `httpcore<2` are pinned runtime deps
 
