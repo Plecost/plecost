@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ValidationError
 from streaq import Worker
 from streaq.task import TaskStatus
@@ -78,11 +79,18 @@ def _state(request: Request) -> ApiState:
     return state
 
 
-def _auth(request: Request, authorization: Annotated[str | None, Header()] = None) -> ApiState:
+# Declared as an HTTP bearer scheme so the OpenAPI document shows it; checked by hand below.
+_bearer = HTTPBearer(auto_error=False, description="The server token (`--api-token`).")
+
+
+def _auth(
+    request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+) -> ApiState:
     state = _state(request)
-    expected = f"Bearer {state.settings.api_token}"
     # compare_digest on bytes: str comparison raises on non-ASCII input
-    if authorization is None or not secrets.compare_digest(authorization.encode(), expected.encode()):
+    if credentials is None or not secrets.compare_digest(
+        credentials.credentials.encode(), state.settings.api_token.encode()
+    ):
         raise HTTPException(401, "invalid or missing bearer token", headers={"WWW-Authenticate": "Bearer"})
     if not state.ready:
         raise HTTPException(503, "Redis is not reachable")

@@ -1,0 +1,1987 @@
+{
+  "components": {
+    "schemas": {
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "description": "Error message.",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_range": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affected Range"
+          },
+          "category": {
+            "description": "Grouping key, also used in `findings_by_category`.",
+            "title": "Category",
+            "type": "string"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plugin or theme slug, or 'wordpress'.",
+            "title": "Component"
+          },
+          "component_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'plugin', 'theme' or 'core'.",
+            "title": "Component Type"
+          },
+          "cve_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for PC-CVE-* findings.",
+            "title": "Cve Id"
+          },
+          "cvss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deprecated alias of `cvss`.",
+            "title": "Cvss Score"
+          },
+          "cvss_vector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Vector"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "epss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "EPSS exploitation probability, 0..1, CVE findings only.",
+            "title": "Epss"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Free-form, finding-specific evidence.",
+            "title": "Evidence",
+            "type": "object"
+          },
+          "exploit_refs": {
+            "description": "Public exploit/PoC links (max 5).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Exploit Refs",
+            "type": "array"
+          },
+          "fixed_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixed Version"
+          },
+          "has_exploit": {
+            "description": "A public exploit is known.",
+            "title": "Has Exploit",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Stable permanent finding ID, e.g. PC-MCFG-001.",
+            "title": "Id",
+            "type": "string"
+          },
+          "installed_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed Version"
+          },
+          "kev": {
+            "description": "Listed in the CISA Known Exploited Vulnerabilities catalog.",
+            "title": "Kev",
+            "type": "boolean"
+          },
+          "module": {
+            "description": "Scan module that emitted the finding.",
+            "title": "Module",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "remediation": {
+            "title": "Remediation",
+            "type": "string"
+          },
+          "remediation_id": {
+            "description": "Stable permanent remediation ID, e.g. REM-MCFG-001.",
+            "title": "Remediation Id",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "remediation_id",
+          "title",
+          "severity",
+          "description",
+          "evidence",
+          "remediation",
+          "references",
+          "cvss_score",
+          "module",
+          "category",
+          "cve_id",
+          "has_exploit",
+          "kev",
+          "fixed_version",
+          "affected_range",
+          "component",
+          "component_type",
+          "installed_version",
+          "cvss",
+          "cvss_vector",
+          "epss",
+          "exploit_refs"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "redis": {
+            "description": "Redis reachable.",
+            "title": "Redis",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "ok when Redis answers.",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "redis"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "MagecartInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "detected": {
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "malicious_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Malicious Domains",
+            "type": "array"
+          },
+          "pages_scanned": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pages Scanned",
+            "type": "array"
+          },
+          "scripts_analyzed": {
+            "title": "Scripts Analyzed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detected",
+          "pages_scanned",
+          "scripts_analyzed",
+          "malicious_domains"
+        ],
+        "title": "MagecartInfo",
+        "type": "object"
+      },
+      "ModuleCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "completed",
+              "failed",
+              "timed_out",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "checked",
+          "failed"
+        ],
+        "title": "ModuleCoverage",
+        "type": "object"
+      },
+      "ModuleProgress": {
+        "properties": {
+          "current": {
+            "description": "Items checked so far.",
+            "title": "Current",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Items to check.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current",
+          "total"
+        ],
+        "title": "ModuleProgress",
+        "type": "object"
+      },
+      "Plugin": {
+        "additionalProperties": false,
+        "properties": {
+          "abandoned": {
+            "title": "Abandoned",
+            "type": "boolean"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "outdated": {
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "vulns": {
+            "items": {
+              "$ref": "#/components/schemas/PluginVuln"
+            },
+            "title": "Vulns",
+            "type": "array"
+          },
+          "wporg_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "WordPress.org listing: 'listed', 'not_listed' or 'closed'; null = not checked.",
+            "title": "Wporg Status"
+          }
+        },
+        "required": [
+          "slug",
+          "version",
+          "latest_version",
+          "url",
+          "outdated",
+          "abandoned",
+          "vulns",
+          "wporg_status"
+        ],
+        "title": "Plugin",
+        "type": "object"
+      },
+      "PluginVuln": {
+        "additionalProperties": false,
+        "properties": {
+          "cve_id": {
+            "title": "Cve Id",
+            "type": "string"
+          },
+          "cvss_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cvss Score"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "has_exploit": {
+            "title": "Has Exploit",
+            "type": "boolean"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "remediation": {
+            "title": "Remediation",
+            "type": "string"
+          },
+          "severity": {
+            "description": "CRITICAL, HIGH, MEDIUM, LOW or INFO.",
+            "title": "Severity",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version_range": {
+            "description": "Affected versions, e.g. '1.0.0-2.3.4' or '*-*'.",
+            "title": "Version Range",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cve_id",
+          "title",
+          "severity",
+          "cvss_score",
+          "has_exploit",
+          "version_range",
+          "description",
+          "remediation",
+          "references"
+        ],
+        "title": "PluginVuln",
+        "type": "object"
+      },
+      "ScanAccepted": {
+        "properties": {
+          "id": {
+            "description": "Scan id.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status_url": {
+            "description": "URL to poll for the scan state.",
+            "title": "Status Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status_url"
+        ],
+        "title": "ScanAccepted",
+        "type": "object"
+      },
+      "ScanError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "network",
+              "timeout",
+              "exception",
+              "blocked"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "module": {
+            "title": "Module",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "target",
+          "error",
+          "kind"
+        ],
+        "title": "ScanError",
+        "type": "object"
+      },
+      "ScanProgress": {
+        "properties": {
+          "current_module": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Module running now.",
+            "title": "Current Module"
+          },
+          "modules_done": {
+            "description": "Finished modules.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Modules Done",
+            "type": "array"
+          },
+          "per_module": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModuleProgress"
+            },
+            "description": "Wordlist progress per module.",
+            "title": "Per Module",
+            "type": "object"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last progress write.",
+            "title": "Updated At"
+          }
+        },
+        "title": "ScanProgress",
+        "type": "object"
+      },
+      "ScanReport": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "The pre-flight probe got a 403; no module ran.",
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModuleCoverage"
+            },
+            "description": "Per-module completeness, by module name.",
+            "title": "Coverage",
+            "type": "object"
+          },
+          "cve_db_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last applied CVE patch date, if known.",
+            "title": "Cve Db Date"
+          },
+          "cve_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cve Error"
+          },
+          "cve_status": {
+            "description": "State of the CVE database.",
+            "enum": [
+              "ok",
+              "unavailable",
+              "empty"
+            ],
+            "title": "Cve Status",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "errors": {
+            "description": "Non-fatal errors recorded during the scan.",
+            "items": {
+              "$ref": "#/components/schemas/ScanError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "findings_by_category": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Finding"
+              },
+              "type": "array"
+            },
+            "description": "`findings` grouped by `category`.",
+            "title": "Findings By Category",
+            "type": "object"
+          },
+          "is_wordpress": {
+            "title": "Is Wordpress",
+            "type": "boolean"
+          },
+          "magecart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MagecartInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/Plugin"
+            },
+            "title": "Plugins",
+            "type": "array"
+          },
+          "requests_by_module": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Requests sent, by module.",
+            "title": "Requests By Module",
+            "type": "object"
+          },
+          "scan_id": {
+            "title": "Scan Id",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ScanSummary"
+          },
+          "themes": {
+            "items": {
+              "$ref": "#/components/schemas/Theme"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "timed_out": {
+            "description": "total_timeout cut the scan: the result is partial.",
+            "title": "Timed Out",
+            "type": "boolean"
+          },
+          "timestamp": {
+            "description": "ISO 8601 start time of the scan.",
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/User"
+            },
+            "title": "Users",
+            "type": "array"
+          },
+          "waf_blocked_requests": {
+            "description": "403s that looked like WAF block pages.",
+            "title": "Waf Blocked Requests",
+            "type": "integer"
+          },
+          "waf_detected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the detected WAF, if any.",
+            "title": "Waf Detected"
+          },
+          "woocommerce": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WooCommerceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wordpress_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wordpress Version"
+          },
+          "wp_ecommerce": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WPECommerceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scan_id",
+          "url",
+          "timestamp",
+          "duration_seconds",
+          "is_wordpress",
+          "wordpress_version",
+          "plugins",
+          "themes",
+          "users",
+          "waf_detected",
+          "findings",
+          "summary",
+          "blocked",
+          "woocommerce",
+          "wp_ecommerce",
+          "magecart",
+          "cve_status",
+          "cve_db_date",
+          "cve_error",
+          "errors",
+          "coverage",
+          "timed_out",
+          "waf_blocked_requests",
+          "requests_by_module",
+          "findings_by_category"
+        ],
+        "title": "ScanReport",
+        "type": "object"
+      },
+      "ScanRequest": {
+        "additionalProperties": false,
+        "description": "One field per ScanOptions field the client may set (see the contract test).",
+        "properties": {
+          "aggressive": {
+            "default": false,
+            "description": "Aggressive mode.",
+            "title": "Aggressive",
+            "type": "boolean"
+          },
+          "brute_force": {
+            "default": false,
+            "description": "Enable the brute-force module.",
+            "title": "Brute Force",
+            "type": "boolean"
+          },
+          "brute_force_combine": {
+            "default": false,
+            "description": "Combine users and passwords.",
+            "title": "Brute Force Combine",
+            "type": "boolean"
+          },
+          "brute_force_passwords": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "maxItems": 10000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inline passwords for brute force (max 10,000, 256 chars each).",
+            "title": "Brute Force Passwords"
+          },
+          "brute_force_resume_enabled": {
+            "default": false,
+            "description": "Keep brute-force resume state on the worker.",
+            "title": "Brute Force Resume Enabled",
+            "type": "boolean"
+          },
+          "brute_force_use_defaults": {
+            "default": false,
+            "description": "Use the built-in password list.",
+            "title": "Brute Force Use Defaults",
+            "type": "boolean"
+          },
+          "brute_force_xmlrpc_multicall": {
+            "default": false,
+            "description": "Use xmlrpc multicall (WordPress < 4.4).",
+            "title": "Brute Force Xmlrpc Multicall",
+            "type": "boolean"
+          },
+          "concurrency": {
+            "default": 10,
+            "description": "Concurrent requests to the target.",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "credentials": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "WordPress (user, password) for authenticated checks.",
+            "title": "Credentials"
+          },
+          "deep": {
+            "default": false,
+            "description": "Full wordlists instead of the fast top-N lists.",
+            "title": "Deep",
+            "type": "boolean"
+          },
+          "follow_redirects": {
+            "default": true,
+            "description": "Follow redirects by default.",
+            "title": "Follow Redirects",
+            "type": "boolean"
+          },
+          "force": {
+            "default": false,
+            "description": "Scan even if WordPress is not detected.",
+            "title": "Force",
+            "type": "boolean"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "max_evidence_chars": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 4000,
+            "description": "Cap on evidence strings.",
+            "title": "Max Evidence Chars"
+          },
+          "max_response_bytes": {
+            "default": 2000000,
+            "description": "Cap on response bodies read by modules.",
+            "maximum": 16777216.0,
+            "minimum": 1.0,
+            "title": "Max Response Bytes",
+            "type": "integer"
+          },
+          "module_options": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Per-module options, plain strings only.",
+            "title": "Module Options",
+            "type": "object"
+          },
+          "module_timeout": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds per module.",
+            "title": "Module Timeout"
+          },
+          "modules": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Modules to run; null runs all.",
+            "title": "Modules"
+          },
+          "passive_only": {
+            "default": false,
+            "description": "Run passive modules only.",
+            "title": "Passive Only",
+            "type": "boolean"
+          },
+          "plugin_slugs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact plugin slugs to probe, in order.",
+            "title": "Plugin Slugs"
+          },
+          "plugin_wordlist_size": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Plugins to probe.",
+            "title": "Plugin Wordlist Size"
+          },
+          "random_user_agent": {
+            "default": false,
+            "description": "Rotate the User-Agent.",
+            "title": "Random User Agent",
+            "type": "boolean"
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Max requests per second to the target.",
+            "title": "Rate Limit"
+          },
+          "require_cve_db": {
+            "default": false,
+            "description": "Fail if the CVE database is unavailable or empty.",
+            "title": "Require Cve Db",
+            "type": "boolean"
+          },
+          "scope": {
+            "description": "Extra in-scope hosts.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scope",
+            "type": "array"
+          },
+          "skip_modules": {
+            "description": "Modules to skip.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skip Modules",
+            "type": "array"
+          },
+          "stealth": {
+            "default": false,
+            "description": "Stealth mode (fewer, slower requests).",
+            "title": "Stealth",
+            "type": "boolean"
+          },
+          "theme_slugs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact theme slugs to probe, in order.",
+            "title": "Theme Slugs"
+          },
+          "theme_wordlist_size": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Themes to probe.",
+            "title": "Theme Wordlist Size"
+          },
+          "timeout": {
+            "default": 10,
+            "description": "Per-request timeout in seconds.",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Timeout",
+            "type": "integer"
+          },
+          "total_timeout": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds for the whole scan; partial result on expiry.",
+            "title": "Total Timeout"
+          },
+          "url": {
+            "description": "Target URL, http or https only.",
+            "maxLength": 2048,
+            "pattern": "^https?://\\S+$",
+            "title": "Url",
+            "type": "string"
+          },
+          "user_agent": {
+            "default": "Plecost/4.0",
+            "description": "User-Agent sent to the target.",
+            "maxLength": 512,
+            "title": "User Agent",
+            "type": "string"
+          },
+          "verify_ssl": {
+            "default": true,
+            "description": "Verify the target TLS certificate.",
+            "title": "Verify Ssl",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ScanRequest",
+        "type": "object"
+      },
+      "ScanState": {
+        "properties": {
+          "created_at": {
+            "description": "When the scan was queued.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Failure reason, if any.",
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it ended.",
+            "title": "Finished At"
+          },
+          "id": {
+            "description": "Scan id.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Live progress."
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scan report once done."
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a worker started it.",
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus",
+            "description": "Current status."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at"
+        ],
+        "title": "ScanState",
+        "type": "object"
+      },
+      "ScanStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed",
+          "cancelled",
+          "lost"
+        ],
+        "title": "ScanStatus",
+        "type": "string"
+      },
+      "ScanSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "critical": {
+            "title": "Critical",
+            "type": "integer"
+          },
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "info": {
+            "title": "Info",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "info"
+        ],
+        "title": "ScanSummary",
+        "type": "object"
+      },
+      "Severity": {
+        "enum": [
+          "CRITICAL",
+          "HIGH",
+          "MEDIUM",
+          "LOW",
+          "INFO"
+        ],
+        "title": "Severity",
+        "type": "string"
+      },
+      "Stats": {
+        "properties": {
+          "capacity": {
+            "description": "Total concurrent scans the workers accept.",
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "queued": {
+            "description": "Scans waiting for a worker.",
+            "title": "Queued",
+            "type": "integer"
+          },
+          "running": {
+            "description": "Scans running.",
+            "title": "Running",
+            "type": "integer"
+          },
+          "workers": {
+            "description": "Workers with a live heartbeat.",
+            "title": "Workers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queued",
+          "running",
+          "workers",
+          "capacity"
+        ],
+        "title": "Stats",
+        "type": "object"
+      },
+      "Theme": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "outdated": {
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "vulns": {
+            "items": {
+              "$ref": "#/components/schemas/PluginVuln"
+            },
+            "title": "Vulns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slug",
+          "version",
+          "latest_version",
+          "url",
+          "outdated",
+          "active",
+          "vulns"
+        ],
+        "title": "Theme",
+        "type": "object"
+      },
+      "User": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "source": {
+            "description": "How the user was found, e.g. 'rest_api' or 'author_archive'.",
+            "title": "Source",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "source"
+        ],
+        "title": "User",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationFailure": {
+        "description": "422 body: FastAPI's list for schema errors, or a plain message for ScanOptions errors.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ValidationFailure",
+        "type": "object"
+      },
+      "WPECommerceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "active_gateways": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Gateways",
+            "type": "array"
+          },
+          "checks_run": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Checks Run",
+            "type": "array"
+          },
+          "detected": {
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "detected",
+          "version",
+          "active_gateways",
+          "checks_run"
+        ],
+        "title": "WPECommerceInfo",
+        "type": "object"
+      },
+      "WooCommerceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "active_plugins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Plugins",
+            "type": "array"
+          },
+          "api_namespaces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Api Namespaces",
+            "type": "array"
+          },
+          "detected": {
+            "title": "Detected",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "detected",
+          "version",
+          "active_plugins",
+          "api_namespaces"
+        ],
+        "title": "WooCommerceInfo",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "The server token (`--api-token`).",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Queue WordPress security scans and read their results. Every route but /healthz needs `Authorization: Bearer <token>`.",
+    "title": "Plecost server",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Redis unreachable"
+          }
+        },
+        "summary": "Liveness and Redis reachability (no auth)",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/v1/scans": {
+      "post": {
+        "operationId": "create_scan_v1_scans_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationFailure"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Queue a scan",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/v1/scans/{scan_id}": {
+      "delete": {
+        "operationId": "cancel_scan_v1_scans__scan_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel a scan",
+        "tags": [
+          "scans"
+        ]
+      },
+      "get": {
+        "operationId": "get_scan_v1_scans__scan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Scan state, progress and report",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/v1/scans/{scan_id}/sarif": {
+      "get": {
+        "operationId": "get_sarif_v1_scans__scan_id__sarif_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/sarif+json": {}
+            },
+            "description": "SARIF 2.1.0"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "SARIF 2.1.0 document of a finished scan",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "operationId": "stats_v1_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "ErrorResponse"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Queue and worker capacity",
+        "tags": [
+          "stats"
+        ]
+      }
+    }
+  }
+}
