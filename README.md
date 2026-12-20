@@ -330,7 +330,51 @@ Output text is available in English and Spanish: `--lang es`, `PLECOST_LANG=es`,
 
 ## How Plecost compares
 
-<!-- BENCHMARK: filled from tools/bench-results/competitors-2-2026-12-19 and cve-scoring-2026-12-19 -->
+Measured on 2026-12-19 against three local lab targets, every tool run serially with default settings and no brute force. Full method, raw output and caveats: [competitors-2-2026-12-19](tools/bench-results/competitors-2-2026-12-19/README.md) and [cve-scoring-2026-12-19](tools/bench-results/cve-scoring-2026-12-19/README.md).
+
+- **DVWP**: WordPress 6.6.2 with 14 deliberately vulnerable plugins and 5 planted webshells.
+- **Clean**: WordPress 7.2 with 4 up-to-date plugins. Any vulnerability reported here is a false positive.
+- **WAF**: the clean site behind ModSecurity (OWASP CRS 4, paranoia 1) and a proxy cache.
+
+WPScan ran without an API token, so it reports no vulnerabilities by design; its enumeration mode was stopped at 20 minutes on every target.
+
+### Vulnerable site (DVWP)
+
+| | Plecost fast | Plecost deep | WPScan default | WPScan enum (20 min cap) | Nuclei `wordpress` | WPProbe stealthy | WPProbe bruteforce |
+|---|---|---|---|---|---|---|---|
+| Plugins found (of 14) | 13 | **14** | 0 | 9 | 12 | 4 | 13 |
+| Exact versions | 13 | **14** | - | 9 | 11 | 3 | 12 |
+| Plugins reported that are not installed | **0** | **0** | 0 | 0 | 0 | 0 | 19 |
+| Webshells found (of 5) | **5** | **5** | 0 | 0 | 0 | 0 | 0 |
+| Requests | 663 | 8,093 | 35 | 64,522 | 2,252 | 13 | 21,807 |
+| Time | 4.8 s | 45.5 s | 2.0 s | 1200 s | 30.0 s | 0.9 s | 434 s |
+
+### CVE accuracy on DVWP
+
+Every reported CVE was checked against the installed version using WPVulnerability and NVD as independent ground truth (382 CVEs truly affect the installed components).
+
+| | Correct | False | Missed | Precision | Recall |
+|---|---|---|---|---|---|
+| Plecost deep | 333 | 1 | 49 | 99.7% | **87.2%** |
+| Plecost fast | 297 | 1 | 85 | 99.7% | 77.7% |
+| WPProbe bruteforce | 219 | 1 | 163 | 99.5% | 57.3% |
+| Nuclei `wordpress` | 4 | 0 | 378 | 100% | 1.0% |
+
+### Clean site and the same site behind a WAF
+
+| | Plecost fast | Plecost deep | WPScan default | WPScan enum | Nuclei `wordpress` | WPProbe stealthy | WPProbe bruteforce |
+|---|---|---|---|---|---|---|---|
+| False vulnerabilities (clean) | **0** | **0** | 0 | 0 | 0 | 0 | 0 |
+| Plugins found (of 4) | 4 | 4 | 0 | 3 | 3 | 2 | 4 |
+| Core version identified | Yes | Yes | No | No | Yes | No | No |
+| Plugins reported that are not installed, behind the WAF | **0** | **0** | 0 | 7 | 0 | 2 | 1 |
+
+### Where Plecost is weaker
+
+- Request volume: deep mode sends about 8,000 to 11,000 requests per site. Fast mode (about 660 to 1,030) is close to Nuclei; WPProbe stealthy and WPScan default send a few dozen but find far less.
+- Users: none of the 4 users on DVWP was found by any tool, Plecost included. On the clean site Plecost and Nuclei find `admin`.
+- The clean site exits with code 1 under the default `--fail-on` because XML-RPC is open (3 HIGH findings of a default install).
+
 
 Resource use, measured once (n=1) against a real local WordPress 6.6: peak RSS 81 MB for a fast scan and 84 MB for a deep scan, 61 MB of it import baseline. Details and caveats in [tools/bench-results/rss-real-wordpress-2026-12-19.md](tools/bench-results/rss-real-wordpress-2026-12-19.md).
 
