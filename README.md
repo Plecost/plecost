@@ -325,6 +325,7 @@ Plecost is distributed under the [PolyForm Shield License 1.0.0](https://polyfor
 
 **Needs a commercial license:**
 - offering Plecost, or a product built on it, as a scanning product or service (SaaS, managed scanning, hosted API);
+- running `plecost-server` (the REST API and its workers) so that third parties can launch scans, paid or free: that is offering Plecost as a service;
 - selling it or bundling it into a commercial product;
 - using the plecost-db vulnerability data (the published release files: `index.json`, `full.json`, patches) to feed another scanner, API, feed or database.
 
