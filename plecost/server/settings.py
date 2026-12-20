@@ -12,6 +12,19 @@ BUILTIN_MAX_CONCURRENCY = 50
 BUILTIN_MAX_TIMEOUT = 120
 BUILTIN_MAX_RATE_LIMIT = 100
 BUILTIN_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+LOST_MARGIN = 30  # a running scan is lost after idle_timeout + this many seconds without progress
+
+
+def _check_idle_timeout(idle_timeout: int) -> None:
+    # Lazy import: progress imports coredis, an optional extra.
+    from plecost.server.progress import FLUSH_INTERVAL
+
+    # Progress is flushed every FLUSH_INTERVAL: a threshold near it would flip live scans to `lost`.
+    if idle_timeout < 1 or idle_timeout + LOST_MARGIN < 3 * FLUSH_INTERVAL:
+        raise ValueError(
+            f"--idle-timeout {idle_timeout} is too small: idle-timeout + {LOST_MARGIN} s must be at least "
+            f"3x the {FLUSH_INTERVAL} s progress flush interval, and idle-timeout at least 1"
+        )
 
 
 @dataclass(frozen=True)
@@ -42,6 +55,7 @@ class ApiSettings:
                 raise ValueError(
                     f"{flag} {value} is outside 1..{builtin}: it can only lower the built-in maximum of {builtin}"
                 )
+        _check_idle_timeout(self.idle_timeout)
         if len(self.api_token) < MIN_TOKEN_LENGTH:
             raise ValueError(
                 f"--api-token / PLECOST_API_TOKEN is required and must be at least "
@@ -71,5 +85,6 @@ class WorkerSettings:
             raise ValueError("--signing-secret / PLECOST_SIGNING_SECRET is required")
         if self.heartbeat_interval <= 0 or self.heartbeat_ttl <= self.heartbeat_interval:
             raise ValueError("--heartbeat-interval must be > 0 and smaller than --heartbeat-ttl")
+        _check_idle_timeout(self.idle_timeout)
         if self.max_scans < 1:
             raise ValueError("--max-scans must be at least 1")

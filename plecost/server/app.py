@@ -32,12 +32,11 @@ from plecost.server.models import (
     ScanStatus,
     Stats,
 )
-from plecost.server.settings import ApiSettings, WorkerSettings
+from plecost.server.settings import LOST_MARGIN, ApiSettings, WorkerSettings
 from plecost.server.tasks import RunScanTask, ScanCancelledError, ScanOutput, build_worker
 
 logger = logging.getLogger("plecost.server")
 
-LOST_MARGIN = 30  # a running scan is lost after idle_timeout + this many seconds without progress
 RECONNECT_DELAY = 1.0  # seconds between Redis connection attempts at startup
 RESULT_WAIT = 5  # the result exists once status is DONE; this only bounds a broken store
 TAGS: list[str | Enum] = ["scans"]
@@ -137,7 +136,11 @@ async def _fetch(state: ApiState, scan_id: UUID) -> tuple[ScanState, ScanOutput 
             if not isinstance(raw, str):
                 scan.status, scan.error = ScanStatus.failed, "malformed task result"
                 return scan, None
-            output = ScanOutput.model_validate_json(raw)
+            try:
+                output = ScanOutput.model_validate_json(raw)
+            except ValidationError:  # e.g. a newer worker during a rolling deploy
+                scan.status, scan.error = ScanStatus.failed, "result format not understood by this api version"
+                return scan, None
             scan.status, scan.result = ScanStatus.done, output.report
         else:
             exc = res.exception
@@ -149,7 +152,11 @@ async def _fetch(state: ApiState, scan_id: UUID) -> tuple[ScanState, ScanOutput 
                 scan.error = "worker lost or shut down" if "Max retry attempts reached" in text else text
     elif st == TaskStatus.RUNNING:
         scan.status = ScanStatus.running
-        if prog and prog["updated_at"] and (now - prog["updated_at"]).total_seconds() > state.settings.idle_timeout + LOST_MARGIN:
+        # started_at is only written by a worker: the api's created_at never counts as a heartbeat.
+        if (
+            prog and prog["started_at"] and prog["updated_at"]
+            and (now - prog["updated_at"]).total_seconds() > state.settings.idle_timeout + LOST_MARGIN
+        ):
             scan.status = ScanStatus.lost
     elif cancelled:
         scan.status = ScanStatus.cancelled

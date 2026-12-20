@@ -195,6 +195,13 @@ def api(
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
 
 
+def _masked(text: str, url: str) -> str:
+    """`text` with `url` shown without its user:password."""
+    from plecost.models import strip_url_userinfo
+
+    return text.replace(url, strip_url_userinfo(url, {})[0])
+
+
 async def _ping(redis_url: str) -> None:
     import coredis
 
@@ -302,11 +309,11 @@ def worker(
         try:
             asyncio.run(_ping(settings.redis_url))
         except Exception as exc:
-            raise _fail(f"cannot reach Redis at {settings.redis_url}: {exc}") from exc
+            raise _fail(_masked(f"cannot reach Redis at {settings.redis_url}: {exc}", settings.redis_url)) from exc
         if settings.db_url is not None:
             error = asyncio.run(_db_error(settings.db_url))
             if error is not None:
-                raise _fail(f"cannot read the CVE database at {settings.db_url}: {error}")
+                raise _fail(_masked(f"cannot read the CVE database at {settings.db_url}: {error}", settings.db_url))
         typer.echo("ok")
         return
     server.run_sync()
