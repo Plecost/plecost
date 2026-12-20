@@ -376,7 +376,10 @@ class PlecostHTTPClient:
             nxt = r.next_request
             if follow and nxt is not None:
                 nxt_host = _norm_host(nxt.url.host)
-                if self._allowed(nxt_host):
+                # A redirect may change host within scope, but never to another port than
+                # 80/443 or the target's own (no cross-protocol hops to 22/25/6379...).
+                port_ok = nxt.url.port in (None, 80, 443, self._port)
+                if port_ok and self._allowed(nxt_host):
                     await r.aclose()  # redirect body is never read
                     request = nxt
                     continue

@@ -1,6 +1,6 @@
 # Deep-mode wordlist size: coverage vs requests (2026-12-20)
 
-Measure-only, no product code changed. Raw data in `raw/`: `wporg-popular-plugins.json` (79,539 plugins) and `wporg-popular-themes.json` (8,950 themes) = every `popular` page of the wordpress.org API (250 per page, one request at a time, 1 s apart; `fetch.py`), `coverage.json` (all numbers below, from `analyze.py`), `mock-paths-{fast,deep}.json` (every request path of a measured scan).
+Measure-only, no product code changed. Raw data in `raw/`: `wporg-popular-plugins.json` (79,539 plugins) and `wporg-popular-themes.json` (8,950 themes) = every `popular` page of the wordpress.org API (250 per page, one request at a time, 1 s apart; `fetch.py`), `coverage.json` (all numbers below, from `analyze_coverage.py`), `mock-paths-{fast,deep}.json` (every request path of a measured scan).
 
 Inputs: CVE rows = `plecost-db` release `full.json` dated 2026-12-21 (`backfill3/release/full.json`; the older `backfill3/rel1/full.json` is 2026-12-20, the task path `backfill3/full.json` does not exist): 36,597 plugin rows (14,282 slugs), 1,918 theme rows (1,419 slugs). Rank = installs descending, ties (same bucket) in API order.
 

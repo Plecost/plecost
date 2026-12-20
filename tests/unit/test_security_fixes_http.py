@@ -28,15 +28,15 @@ async def test_auth_is_not_sent_to_another_host_on_redirect():
 
 
 async def test_auth_is_not_sent_on_https_to_http_downgrade_or_other_port():
-    opts = ScanOptions(url="https://example.com")
+    opts = ScanOptions(url="https://example.com:8443")
     async with respx.mock:
-        respx.get("https://example.com/a").mock(
-            return_value=httpx.Response(302, headers={"location": "http://example.com/b"}))
-        down = respx.get("http://example.com/b").mock(
-            return_value=httpx.Response(302, headers={"location": "https://example.com:8443/c"}))
-        other_port = respx.get("https://example.com:8443/c").mock(return_value=httpx.Response(200))
+        respx.get("https://example.com:8443/a").mock(
+            return_value=httpx.Response(302, headers={"location": "http://example.com:8443/b"}))
+        down = respx.get("http://example.com:8443/b").mock(
+            return_value=httpx.Response(302, headers={"location": "https://example.com/c"}))
+        other_port = respx.get("https://example.com/c").mock(return_value=httpx.Response(200))
         async with PlecostHTTPClient(opts) as client:
-            await client.get("https://example.com/a", auth=("ck", "cs"))
+            await client.get("https://example.com:8443/a", auth=("ck", "cs"))
     assert "authorization" not in down.calls[0].request.headers
     assert "authorization" not in other_port.calls[0].request.headers
 
@@ -58,15 +58,15 @@ USER_HEADERS = {"X-Token": "t0k", "Authorization": _basic("u", "p"), "Cookie": "
 
 
 async def test_user_headers_and_cookie_are_dropped_on_downgrade_and_port_change():
-    opts = ScanOptions(url="https://example.com", headers=dict(USER_HEADERS))
+    opts = ScanOptions(url="https://example.com:8443", headers=dict(USER_HEADERS))
     async with respx.mock:
-        first = respx.get("https://example.com/a").mock(
-            return_value=httpx.Response(302, headers={"location": "http://example.com/b"}))
-        down = respx.get("http://example.com/b").mock(
-            return_value=httpx.Response(302, headers={"location": "https://example.com:8443/c"}))
-        port = respx.get("https://example.com:8443/c").mock(return_value=httpx.Response(200))
+        first = respx.get("https://example.com:8443/a").mock(
+            return_value=httpx.Response(302, headers={"location": "http://example.com:8443/b"}))
+        down = respx.get("http://example.com:8443/b").mock(
+            return_value=httpx.Response(302, headers={"location": "https://example.com/c"}))
+        port = respx.get("https://example.com/c").mock(return_value=httpx.Response(200))
         async with PlecostHTTPClient(opts) as client:
-            await client.get("https://example.com/a")
+            await client.get("https://example.com:8443/a")
     sent = first.calls[0].request.headers
     assert sent["x-token"] == "t0k" and sent["cookie"] == "sess=abc" and sent["authorization"] == _basic("u", "p")
     for call in (down.calls[0], port.calls[0]):
@@ -203,3 +203,16 @@ async def test_anonymous_request_drops_bearer_authorization_header():
 def test_url_userinfo_basic_auth_is_marked_as_http_auth():
     opts = ScanOptions(url="https://u:p@example.com")
     assert opts.http_auth_header == _basic("u", "p")
+
+
+async def test_redirect_to_another_port_is_not_followed():
+    """No cross-protocol hops: a redirect may only go to 80, 443 or the target's own port."""
+    opts = ScanOptions(url="https://example.com")
+    async with respx.mock:
+        respx.get("https://example.com/a").mock(
+            return_value=httpx.Response(302, headers={"location": "http://example.com:6379/x"}))
+        redis = respx.get("http://example.com:6379/x").mock(return_value=httpx.Response(200))
+        async with PlecostHTTPClient(opts) as client:
+            r = await client.get("https://example.com/a")
+    assert r.status_code == 302
+    assert not redis.called
