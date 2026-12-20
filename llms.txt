@@ -112,7 +112,7 @@ Optional second command for programs that need scans over HTTP. Own license (ple
     plecost-server worker              # pulls scans from Redis and runs them
     plecost-server worker --check      # validate settings + ping Redis (+ read --db-url), print ok, exit 0; exit 2 on failure (probe)
 
-Architecture: api -> Redis Streams (streaq) -> workers. Any number of each. Results and progress live in Redis 24 h, then 404. The CVE database is updated by a separate job (`plecost update-db`), never by api or worker. Every option is a flag and an env var (flag wins).
+Architecture: api -> Redis Streams (streaq) -> workers. Any number of each. Results and progress live in Redis for `--result-ttl` (24 h default), then 404. The CVE database is updated by a separate job (`plecost update-db`), never by api or worker. Every option is a flag and an env var (flag wins).
 
 `api` options (flag, env var, default): `--redis-url` PLECOST_REDIS_URL redis://localhost:6379 (use redis://:PASSWORD@host:6379, rediss:// for TLS); `--api-token` PLECOST_API_TOKEN required, at least 32 chars; `--signing-secret` PLECOST_SIGNING_SECRET required, same on api and workers; `--host` PLECOST_HOST 127.0.0.1 (use 0.0.0.0 in a container); `--port` PLECOST_PORT 8000; `--max-concurrency` PLECOST_MAX_CONCURRENCY 50; `--max-timeout` PLECOST_MAX_TIMEOUT 120; `--max-rate-limit` PLECOST_MAX_RATE_LIMIT 100; `--max-response-bytes` PLECOST_MAX_RESPONSE_BYTES 16777216 (the four ceilings can only lower the built-in maximums, a value above exits 2); `--scan-timeout` PLECOST_SCAN_TIMEOUT 7200 (same on api and workers); `--idle-timeout` PLECOST_IDLE_TIMEOUT 60 (same on api and workers).
 
@@ -123,9 +123,10 @@ Endpoints. All need `Authorization: Bearer <token>` except `/healthz`; `/docs` a
 | Method | Path | Success | Other codes |
 |---|---|---|---|
 | POST | /v1/scans | 202 `{id, status_url}` | 401, 422 (schema, a ceiling, or ScanOptions validation: nothing is queued), 503 |
-| GET | /v1/scans/{id} | 200 ScanState | 401, 404 unknown or older than 24 h, 503 |
+| GET | /v1/scans/{id} | 200 ScanState | 401, 404 unknown, purged or older than the result TTL (24 h default), 503 |
 | GET | /v1/scans/{id}/sarif | 200 SARIF 2.1.0 (`application/sarif+json`) | 401, 404, 409 scan not done, 503 |
 | DELETE | /v1/scans/{id} | 202 ScanState | 401, 404, 503 |
+| DELETE | /v1/scans/{id}/result | 204 (purges a finished scan's stored result; 409 if queued/running; `--result-ttl` / `PLECOST_RESULT_TTL`, default 86400, sets retention) | 401, 404, 409, 503 |
 | GET | /v1/stats | 200 `{queued, running, workers, capacity}` | 401, 503 |
 | GET | /healthz | 200 `{status: "ok", redis: true}` | 503 `{status: "degraded", redis: false}` |
 
@@ -137,7 +138,7 @@ Status values: `queued` waiting for a worker; `running` (progress refreshes abou
 
 Round trip: `ID=$(curl -s -X POST http://HOST:8000/v1/scans -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"url":"https://target.example"}' | jq -r .id)`, then `curl -s -H "Authorization: Bearer $TOKEN" http://HOST:8000/v1/scans/$ID`, then `.../sarif`, `curl -X DELETE ...` to cancel.
 
-Operations: each worker holds `--max-scans` running scans plus one buffered scan, which can wait behind long scans up to `--idle-timeout` before another worker reclaims it. Kubernetes: readiness GET /healthz on the api; exec probe `plecost-server worker --check` on workers. Security: bearer token at least 32 chars; the signing secret is mandatory because queue payloads are pickles; requests (credentials, Authorization headers, WooCommerce keys) sit in Redis for 24 h, so use Redis AUTH and TLS and keep Redis private; a worker refuses private/loopback targets unless started with `--allow-private-networks`. With `--proxy` or HTTP_PROXY/HTTPS_PROXY/ALL_PROXY in the worker environment that guard is only an advisory DNS check (the proxy must block internal destinations); the worker logs a WARNING and `worker --check` prints it.
+Operations: each worker holds `--max-scans` running scans plus one buffered scan, which can wait behind long scans up to `--idle-timeout` before another worker reclaims it. Kubernetes: readiness GET /healthz on the api; exec probe `plecost-server worker --check` on workers. Security: bearer token at least 32 chars; the signing secret is mandatory because queue payloads are pickles; requests (credentials, Authorization headers, WooCommerce keys) sit in Redis for the result TTL (24 h default), so use Redis AUTH and TLS and keep Redis private; a worker refuses private/loopback targets unless started with `--allow-private-networks`. With `--proxy` or HTTP_PROXY/HTTPS_PROXY/ALL_PROXY in the worker environment that guard is only an advisory DNS check (the proxy must block internal destinations); the worker logs a WARNING and `worker --check` prints it.
 
 ## Docs
 

@@ -94,7 +94,7 @@ async def test_401_on_post_and_delete(redis_url: str) -> None:
 async def test_openapi_and_docs_behind_the_token_are_complete(redis_url: str) -> None:
     async with api(redis_url) as client:
         schema = (await client.get("/openapi.json", headers=AUTH)).json()
-        assert set(schema["paths"]) == {"/v1/scans", "/v1/scans/{scan_id}", "/v1/scans/{scan_id}/sarif", "/v1/stats", "/healthz"}
+        assert set(schema["paths"]) == {"/v1/scans", "/v1/scans/{scan_id}", "/v1/scans/{scan_id}/sarif", "/v1/scans/{scan_id}/result", "/v1/stats", "/healthz"}
         for path, methods in schema["paths"].items():
             for op in methods.values():
                 assert op["summary"] and op["tags"], path

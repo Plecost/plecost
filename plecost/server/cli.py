@@ -16,6 +16,7 @@ from plecost.server.settings import (
     BUILTIN_MAX_RATE_LIMIT,
     BUILTIN_MAX_RESPONSE_BYTES,
     BUILTIN_MAX_TIMEOUT,
+    DEFAULT_RESULT_TTL,
     ApiSettings,
     WorkerSettings,
 )
@@ -53,6 +54,14 @@ IdleTimeout = Annotated[
         help="Seconds before a stuck queue message is reclaimed (set the same value on api and workers).",
     ),
 ]
+ResultTtl = Annotated[
+    int,
+    typer.Option(
+        "--result-ttl",
+        envvar="PLECOST_RESULT_TTL",
+        help="Seconds a finished scan's result lives in Redis (60..604800; set the same value on api and workers).",
+    ),
+]
 
 
 def api_settings(
@@ -68,6 +77,7 @@ def api_settings(
     max_response_bytes: int,
     scan_timeout: int,
     idle_timeout: int = 60,
+    result_ttl: int = DEFAULT_RESULT_TTL,
 ) -> ApiSettings:
     """Pure builder: raises ValueError on a missing or short token, a missing secret or a ceiling above the built-in maximum."""
     return ApiSettings(
@@ -82,6 +92,7 @@ def api_settings(
         max_response_bytes=max_response_bytes,
         scan_timeout=scan_timeout,
         idle_timeout=idle_timeout,
+        result_ttl=result_ttl,
     )
 
 
@@ -99,6 +110,7 @@ def worker_settings(
     idle_timeout: int,
     heartbeat_interval: float = 10.0,
     heartbeat_ttl: int = 30,
+    result_ttl: int = DEFAULT_RESULT_TTL,
 ) -> WorkerSettings:
     """Pure builder: raises ValueError on a missing secret or max_scans < 1."""
     return WorkerSettings(
@@ -114,6 +126,7 @@ def worker_settings(
         idle_timeout=idle_timeout,
         heartbeat_interval=heartbeat_interval,
         heartbeat_ttl=heartbeat_ttl,
+        result_ttl=result_ttl,
     )
 
 
@@ -184,6 +197,7 @@ def api(
     ] = BUILTIN_MAX_RESPONSE_BYTES,
     scan_timeout: ScanTimeout = 7200,
     idle_timeout: IdleTimeout = 60,
+    result_ttl: ResultTtl = DEFAULT_RESULT_TTL,
 ) -> None:
     """Run the REST API."""
     try:
@@ -199,6 +213,7 @@ def api(
             max_response_bytes=max_response_bytes,
             scan_timeout=scan_timeout,
             idle_timeout=idle_timeout,
+            result_ttl=result_ttl,
         )
     except ValueError as exc:
         raise _fail(str(exc)) from exc
@@ -271,6 +286,7 @@ def worker(
         ),
     ] = 300,
     idle_timeout: IdleTimeout = 60,
+    result_ttl: ResultTtl = DEFAULT_RESULT_TTL,
     heartbeat_interval: Annotated[
         float,
         typer.Option(
@@ -312,6 +328,7 @@ def worker(
             idle_timeout=idle_timeout,
             heartbeat_interval=heartbeat_interval,
             heartbeat_ttl=heartbeat_ttl,
+            result_ttl=result_ttl,
         )
     except ValueError as exc:
         raise _fail(str(exc)) from exc

@@ -96,6 +96,14 @@ def test_sarif(api: httpx.Client) -> None:
     assert len(sarif.runs) == 1
 
 
+def test_purge_result_of_a_finished_scan(api: httpx.Client) -> None:
+    scan_id = submit(api, {"url": LAB_URL})
+    wait_for(api, scan_id, {ScanStatus.done}, 600)
+    assert api.delete(f"/v1/scans/{scan_id}/result").status_code == 204
+    assert api.get(f"/v1/scans/{scan_id}").status_code == 404
+    assert api.delete(f"/v1/scans/{scan_id}/result").status_code == 404
+
+
 def test_sarif_of_unfinished_scan_is_409(api: httpx.Client) -> None:
     scan_id = submit(api, SLOW)
     assert api.get(f"/v1/scans/{scan_id}/sarif").status_code == 409

@@ -12,6 +12,9 @@ BUILTIN_MAX_CONCURRENCY = 50
 BUILTIN_MAX_TIMEOUT = 120
 BUILTIN_MAX_RATE_LIMIT = 100
 BUILTIN_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+DEFAULT_RESULT_TTL = 86400
+MIN_RESULT_TTL = 60
+MAX_RESULT_TTL = 7 * 86400
 LOST_MARGIN = 30  # a running scan is lost after idle_timeout + this many seconds without progress
 
 
@@ -25,6 +28,11 @@ def _check_idle_timeout(idle_timeout: int) -> None:
             f"--idle-timeout {idle_timeout} is too small: idle-timeout + {LOST_MARGIN} s must be at least "
             f"3x the {FLUSH_INTERVAL} s progress flush interval, and idle-timeout at least 1"
         )
+
+
+def _check_result_ttl(result_ttl: int) -> None:
+    if not MIN_RESULT_TTL <= result_ttl <= MAX_RESULT_TTL:
+        raise ValueError(f"--result-ttl {result_ttl} is outside {MIN_RESULT_TTL}..{MAX_RESULT_TTL} seconds")
 
 
 @dataclass(frozen=True)
@@ -43,8 +51,11 @@ class ApiSettings:
     scan_timeout: int = 7200
     # The workers' --idle-timeout: a running scan is `lost` after idle_timeout + 30 s without progress.
     idle_timeout: int = 60
+    # The workers' --result-ttl: the api writes its progress and cancel keys with the same lifetime.
+    result_ttl: int = DEFAULT_RESULT_TTL
 
     def __post_init__(self) -> None:
+        _check_result_ttl(self.result_ttl)
         for flag, value, builtin in (
             ("--max-concurrency", self.max_concurrency, BUILTIN_MAX_CONCURRENCY),
             ("--max-timeout", self.max_timeout, BUILTIN_MAX_TIMEOUT),
@@ -79,8 +90,10 @@ class WorkerSettings:
     idle_timeout: int = 60
     heartbeat_interval: float = 10.0
     heartbeat_ttl: int = 30
+    result_ttl: int = DEFAULT_RESULT_TTL
 
     def __post_init__(self) -> None:
+        _check_result_ttl(self.result_ttl)
         if not self.signing_secret:
             raise ValueError("--signing-secret / PLECOST_SIGNING_SECRET is required")
         if self.heartbeat_interval <= 0 or self.heartbeat_ttl <= self.heartbeat_interval:

@@ -295,7 +295,7 @@ The `scan` flags, grouped, and the environment variables (`PLECOST_DB_URL`, `PLE
 
 ## REST API server
 
-`plecost-server` puts Plecost behind an HTTP API for programs that need to ask for scans: you POST a request, poll the scan id, then read the JSON report or a SARIF 2.1.0 document. Scans run on workers pulling from a Redis queue, so you add workers to scan more sites at once. Results are kept for 24 hours. It needs Redis 7 or newer (or Valkey).
+`plecost-server` puts Plecost behind an HTTP API for programs that need to ask for scans: you POST a request, poll the scan id, then read the JSON report or a SARIF 2.1.0 document. Scans run on workers pulling from a Redis queue, so you add workers to scan more sites at once. Results are kept for 24 hours by default (`--result-ttl`). It needs Redis 7 or newer (or Valkey).
 
 ```bash
 pip install "plecost[server]"            # or: docker run --entrypoint plecost-server ghcr.io/plecost/plecost ...
@@ -310,7 +310,7 @@ curl -s -H "Authorization: Bearer $PLECOST_API_TOKEN" localhost:8000/v1/scans/$I
 curl -s -H "Authorization: Bearer $PLECOST_API_TOKEN" localhost:8000/v1/scans/$ID/sarif -o plecost.sarif
 ```
 
-Endpoints: `POST /v1/scans`, `GET /v1/scans/{id}`, `GET /v1/scans/{id}/sarif`, `DELETE /v1/scans/{id}` (cancel), `GET /v1/stats` and `GET /healthz` (no token). Full guide with every flag, request field, status, a docker-compose file with two workers, Kubernetes notes and security advice: [docs/server.md](docs/server.md).
+Endpoints: `POST /v1/scans`, `GET /v1/scans/{id}`, `GET /v1/scans/{id}/sarif`, `DELETE /v1/scans/{id}` (cancel), `DELETE /v1/scans/{id}/result` (purge a finished scan's stored result; `--result-ttl` sets how long results stay in Redis), `GET /v1/stats` and `GET /healthz` (no token). Full guide with every flag, request field, status, a docker-compose file with two workers, Kubernetes notes and security advice: [docs/server.md](docs/server.md).
 
 License note: the server has its own license ([plecost/server/LICENSE](plecost/server/LICENSE)). It is free only for an organization running it on its own infrastructure, with its own staff, to scan its own sites. A consultancy installing it at a client, or running it for its clients, needs a commercial license even if it charges nothing; for audits, use the CLI.
 

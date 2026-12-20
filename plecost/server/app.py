@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ValidationError
 from streaq import Worker
@@ -33,7 +33,13 @@ from plecost.server.models import (
     Stats,
 )
 from plecost.server.settings import LOST_MARGIN, ApiSettings, WorkerSettings
-from plecost.server.tasks import RunScanTask, ScanCancelledError, ScanOutput, build_worker
+from plecost.server.tasks import (
+    RunScanTask,
+    ScanCancelledError,
+    ScanOutput,
+    build_worker,
+    purge_result,
+)
 
 logger = logging.getLogger("plecost.server")
 
@@ -57,6 +63,7 @@ class ApiState:
                 signing_secret=settings.signing_secret,
                 state_dir=Path("/nonexistent"),  # the api never runs a scan
                 scan_timeout=settings.scan_timeout,
+                result_ttl=settings.result_ttl,
             )
         )
         self.ready = False
@@ -239,7 +246,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
             raise HTTPException(422, str(exc)) from exc
         task = api.run_scan.enqueue(body.model_dump_json())
         # Written before the enqueue so the worker's progress writer keeps this created_at.
-        await progress.write_created(api.worker.redis, task.id, datetime.now(UTC))
+        await progress.write_created(api.worker.redis, task.id, datetime.now(UTC), api.settings.result_ttl)
         await task
         scan_id = UUID(task.id)
         return ScanAccepted(id=scan_id, status_url=f"/v1/scans/{scan_id}")
@@ -285,12 +292,28 @@ def create_app(settings: ApiSettings) -> FastAPI:
     async def cancel_scan(scan_id: UUID, api: Authed) -> ScanState:
         if await _fetch(api, scan_id) is None:
             raise HTTPException(404, "scan not found or expired")
-        await progress.mark_cancel(api.worker.redis, scan_id.hex)
+        await progress.mark_cancel(api.worker.redis, scan_id.hex, api.settings.result_ttl)
         await api.worker.abort_by_id(scan_id.hex, timeout=0)
         found = await _fetch(api, scan_id)
         if found is None:
             raise HTTPException(404, "scan not found or expired")
         return found[0]
+
+    @app.delete(
+        "/v1/scans/{scan_id}/result",
+        status_code=204,
+        tags=TAGS,
+        summary="Purge the stored result of a finished scan",
+        responses=_errors(401, 404, 409, 503),
+    )
+    async def purge_scan(scan_id: UUID, api: Authed) -> Response:
+        st = await api.worker.status_by_id(scan_id.hex)
+        if st is None:
+            raise HTTPException(404, "scan not found, expired or already purged")
+        if st != TaskStatus.DONE:  # DONE means the result key exists: finished, failed or cancelled
+            raise HTTPException(409, "scan has not finished: cancel it first or wait")
+        await purge_result(api.worker, scan_id.hex)
+        return Response(status_code=204)
 
     @app.get(
         "/v1/stats",

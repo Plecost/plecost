@@ -5,7 +5,9 @@ import asyncio
 import dataclasses
 import logging
 import os
+import pickle
 import tempfile
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
@@ -26,7 +28,6 @@ from plecost.server.settings import WorkerSettings
 
 logger = logging.getLogger("plecost.server")
 
-RESULT_TTL = 86400  # same as the progress keys
 TOTAL_TIMEOUT_MARGIN = 60  # the scan ends this many seconds before streaq's hard timeout
 
 type RunScanTask = AsyncRegisteredTask[[str], str]
@@ -87,6 +88,23 @@ def _plecost_version() -> str:
         return "0"
 
 
+def compress_result(data: object) -> bytes:
+    """streaq serializer: the default pickle, zlib-compressed (the report is repetitive JSON, ~10x smaller)."""
+    return zlib.compress(pickle.dumps(data), 6)
+
+
+def decompress_result(raw: bytes) -> object:
+    """streaq deserializer: zlib-compressed pickle, or a plain pickle written by 4.11 (it starts with 0x80, zlib with 0x78)."""
+    return pickle.loads(zlib.decompress(raw) if raw[:1] == b"x" else raw)
+
+
+async def purge_result(worker: Worker[None], scan_id: str) -> None:
+    """Delete a finished scan's streaq result (key and index entry) and every plecost key of the scan."""
+    async with worker.redis.pipeline(transaction=True) as pipe:
+        pipe.zrem(worker._results_set, [scan_id])
+        pipe.delete([worker._results_key + scan_id, progress.progress_key(scan_id), progress.cancel_key(scan_id)])
+
+
 def build_worker(settings: WorkerSettings) -> tuple[Worker[None], RunScanTask]:
     """Build the streaq worker and its task. The api calls this too, only to enqueue (it never runs it)."""
 
@@ -110,11 +128,13 @@ def build_worker(settings: WorkerSettings) -> tuple[Worker[None], RunScanTask]:
         prefetch=1,
         idle_timeout=settings.idle_timeout,
         signing_secret=settings.signing_secret,
+        serializer=compress_result,
+        deserializer=decompress_result,
         grace_period=settings.shutdown_grace,
         lifespan=lifespan,
     )
 
-    @worker.task(max_tries=1, timeout=settings.scan_timeout, ttl=RESULT_TTL)
+    @worker.task(max_tries=1, timeout=settings.scan_timeout, ttl=settings.result_ttl)
     async def run_scan(request_json: str) -> str:
         scan_id = run_scan.context.task_id
         if await progress.is_cancel_requested(worker.redis, scan_id):
@@ -122,7 +142,7 @@ def build_worker(settings: WorkerSettings) -> tuple[Worker[None], RunScanTask]:
             raise ScanCancelledError(scan_id)
         request = ScanRequest.model_validate_json(request_json)
         logger.info("scan %s started: %s", scan_id, strip_url_userinfo(request.url, {})[0])
-        writer = progress.ProgressWriter(worker.redis, scan_id, datetime.now(UTC))
+        writer = progress.ProgressWriter(worker.redis, scan_id, datetime.now(UTC), ttl=settings.result_ttl)
         try:
             async with temp_wordlist(request.brute_force_passwords) as wordlist:
                 opts = request.to_scan_options(

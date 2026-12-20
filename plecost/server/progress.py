@@ -66,11 +66,11 @@ def _empty() -> ProgressRecord:
     )
 
 
-async def write_created(redis: RedisClient, scan_id: str, now: datetime) -> None:
+async def write_created(redis: RedisClient, scan_id: str, now: datetime, ttl: int = SCAN_TTL) -> None:
     rec = _empty()
     rec["created_at"] = now
     rec["updated_at"] = now
-    await redis.set(progress_key(scan_id), _progress.dump_json(rec).decode(), ex=SCAN_TTL)
+    await redis.set(progress_key(scan_id), _progress.dump_json(rec).decode(), ex=ttl)
 
 
 async def read_progress(redis: RedisClient, scan_id: str) -> ProgressRecord | None:
@@ -78,8 +78,8 @@ async def read_progress(redis: RedisClient, scan_id: str) -> ProgressRecord | No
     return None if raw is None else _progress.validate_json(raw)
 
 
-async def mark_cancel(redis: RedisClient, scan_id: str) -> None:
-    await redis.set(cancel_key(scan_id), "1", ex=SCAN_TTL)
+async def mark_cancel(redis: RedisClient, scan_id: str, ttl: int = SCAN_TTL) -> None:
+    await redis.set(cancel_key(scan_id), "1", ex=ttl)
 
 
 async def is_cancel_requested(redis: RedisClient, scan_id: str) -> bool:
@@ -91,7 +91,9 @@ class ProgressWriter:
 
     def __init__(
         self, redis: RedisClient, scan_id: str, started_at: datetime, interval: float = FLUSH_INTERVAL,
+        ttl: int = SCAN_TTL,
     ) -> None:
+        self._ttl = ttl
         self._redis = redis
         self._scan_id = scan_id
         self._interval = interval
@@ -114,7 +116,7 @@ class ProgressWriter:
         # Always written: updated_at doubles as the scan heartbeat the api uses to detect lost scans.
         self._rec["updated_at"] = datetime.now(UTC)
         await self._redis.set(
-            progress_key(self._scan_id), _progress.dump_json(self._rec).decode(), ex=SCAN_TTL,
+            progress_key(self._scan_id), _progress.dump_json(self._rec).decode(), ex=self._ttl,
         )
 
     async def _loop(self) -> None:

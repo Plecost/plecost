@@ -11,7 +11,7 @@ Use the server when a program, not a person, has to ask for scans: an internal p
 - one HTTP API in front of any number of workers;
 - a queue, so a burst of requests waits instead of overloading the machine;
 - live progress for each scan, and cancel;
-- results kept for 24 hours.
+- results kept for 24 hours (configurable), compressed in Redis, and purgeable on demand.
 
 It does not give you accounts, per-client tokens, webhooks, rate limiting or a list of past scans. There is one shared bearer token. Keep your own record of scan ids.
 
@@ -45,7 +45,7 @@ client --HTTP--> api --enqueue--> Redis (streams) <--pull-- worker 1
 
 - The `api` process validates a request and puts it in a Redis stream (through the streaq library). It never scans.
 - Each `worker` pulls scans from the stream and runs them, up to `--max-scans` at the same time.
-- Progress and results live in Redis. A result is kept for 24 hours; after that the API answers 404 for that id.
+- Progress and results live in Redis. A result is kept for `--result-ttl` seconds (24 hours by default) and is stored zlib-compressed; after that, or after `DELETE /v1/scans/{id}/result`, the API answers 404 for that id.
 - You can run any number of `api` and `worker` processes. Load spreads because workers pull a scan when they have room; nothing has to know how many workers exist.
 - The CVE database is not touched by the API. Workers read it. A separate job keeps it current with `plecost update-db`; the server never updates it.
 
@@ -142,6 +142,7 @@ Every option is a command-line flag and also an environment variable. If both ar
 | `--max-response-bytes` | `PLECOST_MAX_RESPONSE_BYTES` | `16777216` | Ceiling for a request's `max_response_bytes`. Can only lower the built-in maximum of 16777216 (16 MiB). |
 | `--scan-timeout` | `PLECOST_SCAN_TIMEOUT` | `7200` | Maximum seconds per scan. Set the same value on the API and the workers. |
 | `--idle-timeout` | `PLECOST_IDLE_TIMEOUT` | `60` | Seconds before a stuck queue message is reclaimed. Set the same value on the API and the workers. The API also uses it to decide when a running scan is `lost`. |
+| `--result-ttl` | `PLECOST_RESULT_TTL` | `86400` | Seconds the progress and cancel keys of a scan live (60 to 604800). Set the same value as the workers. |
 
 A ceiling outside 1 to the built-in maximum makes the API exit with code 2.
 
@@ -159,6 +160,7 @@ A ceiling outside 1 to the built-in maximum makes the API exit with code 2.
 | `--scan-timeout` | `PLECOST_SCAN_TIMEOUT` | `7200` | Maximum seconds per scan. |
 | `--shutdown-grace` | `PLECOST_SHUTDOWN_GRACE` | `300` | Seconds running scans get to finish when the worker is told to stop. |
 | `--idle-timeout` | `PLECOST_IDLE_TIMEOUT` | `60` | Seconds before a stuck queue message is reclaimed. Same value as the API. |
+| `--result-ttl` | `PLECOST_RESULT_TTL` | `86400` | Seconds a finished scan's result (and its progress) stays in Redis, 60 to 604800 (7 days). Same value as the API. |
 | `--check` | none | off | Validate settings, build the worker, ping Redis (and read `--db-url` if given), print `ok` and exit 0. Exit 2 with a message on failure. |
 
 Two more flags exist for tuning and are hidden from `--help`: `--heartbeat-interval` (`PLECOST_HEARTBEAT_INTERVAL`, default 10 seconds) and `--heartbeat-ttl` (`PLECOST_HEARTBEAT_TTL`, default 30 seconds). Leave them alone unless you know why.
@@ -175,6 +177,7 @@ Every route except `/healthz` needs the header `Authorization: Bearer <token>`. 
 | GET | `/v1/scans/{id}` | 200 scan state | 401, 404, 503 |
 | GET | `/v1/scans/{id}/sarif` | 200 SARIF 2.1.0 | 401, 404, 409, 503 |
 | DELETE | `/v1/scans/{id}` | 202 scan state | 401, 404, 503 |
+| DELETE | `/v1/scans/{id}/result` | 204 | 401, 404, 409, 503 |
 | GET | `/v1/stats` | 200 `{queued, running, workers, capacity}` | 401, 503 |
 | GET | `/healthz` | 200 `{status, redis}` | 503 |
 
@@ -257,7 +260,7 @@ ID=6f1c0d0e-3b7a-4c52-9a3e-0d2f7c9d1a11
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/scans/$ID | jq '{status, progress}'
 ```
 
-An unknown id, or one older than 24 hours, is a 404.
+An unknown id, one older than `--result-ttl` (24 hours by default) or one whose result was purged is a 404.
 
 ### GET /v1/scans/{id}/sarif
 
@@ -277,6 +280,14 @@ Cancels a scan and answers 202 with the current state.
 
 ```bash
 curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/scans/$ID
+```
+
+### DELETE /v1/scans/{id}/result
+
+Removes the stored result of a finished scan (`done`, `failed` or `cancelled` with a stored result) and every Redis key the server keeps for it (progress, cancel mark). Answers 204 with no body. A scan that is queued or running is a 409 (cancel it first with `DELETE /v1/scans/{id}`); an unknown, expired or already purged id is a 404. Reading the result does not consume it: purge explicitly when you have stored the report.
+
+```bash
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/scans/$ID/result
 ```
 
 ### GET /v1/stats
@@ -326,9 +337,14 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/scans/$ID/sar
 | `done` | The scan finished. `result` has the report. A scan that hit its time limit is also `done`: the report has `timed_out: true` and covers only what ran. |
 | `failed` | The scan raised an error; `error` holds the message. A worker that stopped and handed the scan back gives `error: "worker lost or shut down"`. A target that blocks the scanner is not a failure: it is `done` with `blocked: true` in the report. |
 | `cancelled` | Cancelled with DELETE, before or during the run. There is no report. |
-| `lost` | The scan shows `running` but its progress has not been written for `--idle-timeout` plus 30 seconds: the worker that had it most likely died. If another live worker reclaims it, it ends as `failed` with `worker lost or shut down` (a scan is never run twice). If no worker is alive it stays `lost` until one starts or the 24-hour retention ends. |
+| `lost` | The scan shows `running` but its progress has not been written for `--idle-timeout` plus 30 seconds: the worker that had it most likely died. If another live worker reclaims it, it ends as `failed` with `worker lost or shut down` (a scan is never run twice). If no worker is alive it stays `lost` until one starts or the result retention (`--result-ttl`) ends. |
 
 Check the report itself, not only the status: an empty `findings` list is not proof of a clean site. Look at `blocked`, `timed_out`, `errors` and `coverage`.
+
+## Redis sizing and eviction
+
+- A result is the report plus its SARIF document, zlib-compressed (roughly 5 to 10 times smaller than the plain pickle of 4.11; a 4.11 result still in Redis is read as before). Lower `--result-ttl` and purge results you have already stored to keep Redis small.
+- **Redis must not use an eviction policy such as `allkeys-lru`.** It can evict queue keys and you lose queued scans silently. Use `maxmemory-policy noeviction` or, better, a Redis dedicated to Plecost.
 
 ## Scaling and Kubernetes
 
@@ -345,7 +361,7 @@ Check the report itself, not only the status: an empty `findings` list is not pr
 
 - **Token.** `--api-token` must be at least 32 characters; use a random one (`openssl rand -hex 32`). It is compared in constant time. The API refuses to start without a valid one. Put the server behind TLS (a reverse proxy or ingress): the token travels in a header.
 - **Signing secret.** Queue payloads are Python pickles signed with `--signing-secret`. Without the secret anyone who can write to Redis could run code on your workers, so the secret is mandatory and must be the same on the API and all workers. Treat it like a password and keep Redis private anyway.
-- **Redis.** Requests are stored in Redis until their 24-hour retention ends, and they can hold secrets: WordPress `credentials`, an `Authorization` header in `headers`, WooCommerce keys in `module_options`. Reports are stored there too. Enable Redis AUTH (`redis://:PASSWORD@host:6379`), use TLS (`rediss://`), and do not expose Redis to the network beyond the API and the workers.
+- **Redis.** Requests are stored in Redis until `--result-ttl` ends (24 hours by default), and they can hold secrets: WordPress `credentials`, an `Authorization` header in `headers`, WooCommerce keys in `module_options`. Reports are stored there too. Enable Redis AUTH (`redis://:PASSWORD@host:6379`), use TLS (`rediss://`), and do not expose Redis to the network beyond the API and the workers.
 - **Operator-only settings.** These live on the worker, never in a request: `--allow-private-networks` (without it a scan cannot reach private, loopback or link-local addresses, so a client cannot use the server to probe your internal network), `--proxy`, the brute-force password file (clients send inline `brute_force_passwords`) and the resume file location (`--state-dir`). Turn on `--allow-private-networks` only on a worker that should scan internal sites, and then only trusted clients should hold the token.
 - **SSRF guard and proxies.** With a proxy the worker does not connect to the target itself: the proxy resolves and connects, so Plecost can only do an advisory DNS check and the proxy must enforce your egress policy (block private, loopback and link-local destinations). This applies to `--proxy` and also to `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` in the worker's environment, which Kubernetes pods often inherit from the cluster or node configuration. The worker logs one WARNING at startup (`SSRF protection is advisory: a proxy is in use, so the proxy must block private and internal destinations`) and `plecost-server worker --check` prints the same line, exit code unchanged. It stays silent when `--allow-private-networks` is on, because the guard is then off anyway.
 - **Ceilings.** `--max-concurrency`, `--max-timeout`, `--max-rate-limit` and `--max-response-bytes` can only lower the built-in maximums (50, 120, 100, 16 MiB). They cannot raise them. A request above a ceiling is a 422.

@@ -14,10 +14,11 @@ runner = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1"})
 API_FLAGS = [
     "--redis-url", "--api-token", "--signing-secret", "--host", "--port", "--max-concurrency",
     "--max-timeout", "--max-rate-limit", "--max-response-bytes", "--scan-timeout", "--idle-timeout",
+    "--result-ttl",
 ]  # fmt: skip
 WORKER_FLAGS = [
     "--redis-url", "--signing-secret", "--max-scans", "--db-url", "--allow-private-networks",
-    "--proxy", "--state-dir", "--scan-timeout", "--shutdown-grace", "--idle-timeout", "--check",
+    "--proxy", "--state-dir", "--scan-timeout", "--shutdown-grace", "--idle-timeout", "--check", "--result-ttl",
 ]  # fmt: skip
 ENV_VARS = [
     "PLECOST_REDIS_URL", "PLECOST_API_TOKEN", "PLECOST_SIGNING_SECRET", "PLECOST_MAX_SCANS",
@@ -173,6 +174,28 @@ def test_api_idle_timeout_flag_and_env_reach_the_settings(monkeypatch: pytest.Mo
     runner.invoke(cli.app, base, env={"PLECOST_IDLE_TIMEOUT": "15"})
     runner.invoke(cli.app, [*base, "--idle-timeout", "20"], env={"PLECOST_IDLE_TIMEOUT": "15"})
     assert [g["idle_timeout"] for g in seen] == [15, 20]
+
+
+def test_result_ttl_flag_and_env_reach_the_settings_and_are_validated(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, object]] = []
+
+    def stop(**kwargs: object) -> ApiSettings:
+        seen.append(kwargs)
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(cli, "api_settings", stop)
+    base = ["api", "--signing-secret", "s", "--api-token", TOKEN]
+    runner.invoke(cli.app, base, env={"PLECOST_RESULT_TTL": "300"})
+    runner.invoke(cli.app, [*base, "--result-ttl", "600"], env={"PLECOST_RESULT_TTL": "300"})
+    runner.invoke(cli.app, base)
+    assert [g["result_ttl"] for g in seen] == [300, 600, 86400]
+    monkeypatch.undo()
+    bad = runner.invoke(cli.app, [*base, "--result-ttl", "59"])
+    assert bad.exit_code == 2
+    assert "--result-ttl 59" in bad.output
+    worker_bad = runner.invoke(cli.app, ["worker", "--signing-secret", "s", "--result-ttl", "604801"])
+    assert worker_bad.exit_code == 2
+    assert "--result-ttl 604801" in worker_bad.output
 
 
 def test_cli_module_imports_no_heavy_dependency() -> None:
