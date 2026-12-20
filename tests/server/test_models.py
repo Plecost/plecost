@@ -14,13 +14,18 @@ EXCLUDED: Final = {
 API_ONLY: Final = {"brute_force_passwords", "brute_force_resume_enabled"}
 
 
+def _req(**kw: object) -> ScanRequest:
+    # model_validate: mypy does not see the positional Field(default) as a default
+    return ScanRequest.model_validate(kw)
+
+
 def test_fields_match_scan_options() -> None:
     opts = {f.name for f in dataclasses.fields(ScanOptions)}
     assert set(ScanRequest.model_fields) == (opts - EXCLUDED) | API_ONLY
 
 
 def test_defaults_match_scan_options() -> None:
-    req = ScanRequest(url="http://a.test")
+    req = _req(url="http://a.test")
     opts = ScanOptions(url="http://a.test")
     for name in set(ScanRequest.model_fields) - API_ONLY - {"url"}:
         assert getattr(req, name) == getattr(opts, name), name
@@ -45,14 +50,14 @@ def test_bounds_reject(bad: dict[str, object]) -> None:
 
 
 def test_bounds_accept_edges() -> None:
-    ScanRequest(
+    _req(
         url="https://a.test", concurrency=50, timeout=120, rate_limit=100,
         max_response_bytes=16 * 1024 * 1024, brute_force_passwords=["x" * 256] * 10_000,
     )
 
 
 def test_round_trip() -> None:
-    req = ScanRequest(
+    req = _req(
         url="http://a.test", concurrency=7, credentials=("u", "p"), headers={"X-A": "1"},
         module_options={"m": {"k": "v"}}, deep=True, plugin_slugs=["akismet"],
     )
@@ -76,9 +81,9 @@ def _opts(req: ScanRequest) -> ScanOptions:
 
 def test_invalid_header_raises_from_scan_options() -> None:
     with pytest.raises(ValueError):
-        _opts(ScanRequest(url="http://a.test", headers={"Bad\nName": "x"}))
+        _opts(_req(url="http://a.test", headers={"Bad\nName": "x"}))
 
 
 def test_invalid_slug_raises_from_scan_options() -> None:
     with pytest.raises(ValueError):
-        _opts(ScanRequest(url="http://a.test", plugin_slugs=["../etc"]))
+        _opts(_req(url="http://a.test", plugin_slugs=["../etc"]))
