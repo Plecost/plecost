@@ -10,11 +10,17 @@ Black-box WordPress security scanner for auditors, pentesters, site owners and C
 [![Python 3.12 to 3.15](https://img.shields.io/badge/python-3.12%20to%203.15-blue.svg)](https://python.org)
 [![License: PolyForm Shield](https://img.shields.io/badge/License-PolyForm%20Shield%201.0-lightgrey)](https://polyformproject.org/licenses/shield/1.0.0/)
 
-[Why](#why-plecost) · [Install](#install) · [First scan](#first-scan-in-one-minute) · [Guides](#guides) · [CI](#in-ci) · [Library](#as-a-library) · [REST API server](#rest-api-server) · [Compare](#how-it-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Try online](#try-plecost-online) · [Support](#support)
+[Try online](#try-plecost-online) · [Why](#why-plecost) · [Install](#install) · [First scan](#first-scan-in-one-minute) · [Guides](#guides) · [CI](#in-ci) · [Library](#as-a-library) · [REST API server](#rest-api-server) · [Compare](#how-it-compares) · [LLMs](#if-you-are-an-llm-start-here) · [Support](#support)
 
 </div>
 
 <img src="docs/assets/demo.gif" alt="Plecost scanning a vulnerable WordPress lab" width="900">
+
+## Try Plecost online
+
+No install, no terminal: [Astrópalo](https://astropalo.com/en/) runs Plecost for you. Enter your site and get a free analysis in about a minute, in plain language. It is built by the author of Plecost and runs Plecost for its WordPress and WooCommerce checks, alongside 97 checks of SSL/TLS, headers, cookies, DNS and email, GDPR and accessibility. It also keeps watching the site and alerts you when something changes.
+
+<a href="https://astropalo.com/en/"><img src="https://raw.githubusercontent.com/Plecost/plecost/main/docs/assets/astropalo-logo.png" alt="Astrópalo" width="200"></a>
 
 ## Why Plecost
 
@@ -346,12 +352,6 @@ A local vulnerable WordPress for functional tests lives in `tests/dvwp`; `PLECOS
 ## Support
 
 Need help securing your WordPress sites, or bringing Plecost into your security process? Consulting and professional support: [LinkedIn](https://www.linkedin.com/in/garciagarciadaniel/)
-
-## Try Plecost online
-
-Want to see Plecost run against your site without installing anything? Try it online at [Astrópalo](https://astropalo.com/), which runs Plecost as part of its WordPress security and web compliance monitoring.
-
-<a href="https://astropalo.com/"><img src="https://raw.githubusercontent.com/Plecost/plecost/main/docs/assets/astropalo-logo.png" alt="Astrópalo" width="200"></a>
 
 ## Contributors
 
