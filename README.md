@@ -72,8 +72,6 @@ docker run --rm -v "$HOME/.plecost:/root/.plecost" plecost scan https://target.e
 
 The entrypoint is `plecost`, so everything after the image name is a normal Plecost command, and the volume keeps the CVE database between runs. The image is built on `python:3.13-slim`.
 
-Status on 2026-12-20: PyPI has release 4.8.0; version 4.10 is in this repository and is not published yet. The first signed CVE database release (the `db-patches` release that `update-db` downloads) is not published yet either; until it is, build from source and read [docs/cve-database.md](docs/cve-database.md). Without a database a scan still runs, with no CVE findings (`cve_status` is `unavailable`).
-
 ## First scan in one minute
 
 ```bash
