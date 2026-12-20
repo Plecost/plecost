@@ -1,3 +1,38 @@
+## [4.10.0] — 2026-12-20
+
+4.9 was never published: this release contains everything since 4.8.0.
+
+### Breaking changes
+- **Python 3.12 or newer** (tested on 3.12, 3.13, 3.14 and 3.15). 4.8.0 accepted 3.11.
+- **License: PolyForm Shield 1.0.0** (was PolyForm Noncommercial 1.0.0). Personal use, internal company use and paid audits or pentests done with Plecost are free; offering Plecost or a product built on it as a scanning product or service, or reusing the plecost-db data in another scanner or feed, needs a commercial license. See the License section of the README.
+- **Signed CVE database.** `update-db` verifies an Ed25519 signature on `index.json` and refuses an unsigned or tampered index (`--allow-unsigned` / `PLECOST_DB_ALLOW_UNSIGNED=1` to override). `download_latest_db` is removed; use `update_db()`.
+- **Terminal report is compact by default**: one line per CVE grouped by component (14,551 lines down to 469 on a vulnerable lab). `-v` prints the previous full detail. JSON, SARIF, CSV and JSONL are unchanged.
+- **Fast mode probes the top 250 plugins** (was 150).
+- **Anonymous probes** (webshells, malware artifacts) drop session credentials: cookies, `--cookie` and any `Authorization` header except the one from `--http-auth`. Library users who send Basic auth only through `headers=` must also set `ScanOptions.http_auth_header`.
+- **Redirects are followed only to ports 80, 443 or the target's own port.**
+- **Exit codes for CI**: 0 clean, 1 findings at or above `--fail-on` (default `high`), 2 usage error, 3 partial scan (blocked, out of scope, timed out), 130 interrupted.
+
+### Added
+- **Output formats**: SARIF 2.1.0, CSV and JSONL, besides terminal and JSON; `--fail-on` for pipelines.
+- **CVE database rebuilt from scratch** (plecost-db): NVD JSON 2.0 feeds from 2002, WPVulnerability (CC0), CISA KEV, EPSS scores and public exploit references; about 46,600 vulnerabilities across 16,000 plugins, themes and core. On the vulnerable lab, deep scans find 99.0% of the CVEs that affect the installed versions with no false positives.
+- **Fine-grained control of request volume**, in the CLI and in `ScanOptions`: `--plugins N`, `--themes N`, `--plugin-list`, `--theme-list`, `--modules`, `--skip-modules`, `--rate-limit`, `--concurrency`, `--max-duration`; `ScanResult.requests_by_module` shows where requests go.
+- **Request shaping**: `-H/--header`, `--cookie`, `--http-auth`, `--vhost` (Host and SNI), `--user-agent`, `--scope`, `--follow-redirects`; credentials only on the target origin and never on an HTTPS to HTTP downgrade.
+- **New detections**: backup and database dump exposure (PC-BKP-001..003), media enumeration through the REST API (PC-MED-001), plugins found through REST API namespaces, closed or removed plugins on WordPress.org (PC-PLG-003), abandoned themes (PC-THM-003), outdated plugins and themes, known backdoored plugin releases (PC-SUP-001), files dropped by documented malware campaigns (PC-MAL-001), backdoor REST namespaces.
+- **WAF awareness**: requests blocked by a WAF are counted (`ScanResult.waf_blocked_requests`) and reported as PC-WAF-002, so reduced coverage is visible.
+- **Brute force** (only when explicitly enabled): resumable state, retries only on connection errors, XML-RPC multicall only on WordPress older than 4.4.
+- **Library API**: `update_db()` and `db_status()` with SQLite and PostgreSQL (through PgBouncer), `get_catalog()`, typed CVE fields on findings (CVSS, KEV, EPSS, exploit references, fixed-in version), scan errors, coverage and timeouts in `ScanResult`.
+- **Documentation**: rewritten README, `llms.txt` for AI agents, and guides in `docs/` (usage, library, CI, output formats, modules, CVE database).
+
+### Fixed
+- Plugins shipping `README.txt` or `Readme.txt` (uppercase) are detected; an absent plugin costs one request (directory probe first, also on servers that answer every path with the home page).
+- No false WooCommerce or WP eCommerce findings on sites that redirect unknown paths to the home page; path probes require positive content signatures and do not follow redirects.
+- Core checksum check limited to static files: it no longer reports every executed PHP file as modified, and it no longer requests `wp-cron.php`, `admin-ajax.php` or `admin-post.php`.
+- Users are found on sites with plain permalinks (`?rest_route=` fallback); user and theme enumeration are capped against hostile responses.
+- The JSON report lists only the vulnerabilities that affect the installed version.
+- SSRF: destinations are checked at connect time against the resolved IP (no DNS rebinding); private networks are blocked unless `allow_private_networks` is set.
+- Hardening against hostile targets: capped response bodies and XML, bounded regexes, control characters stripped from finding text, found passwords masked in reports.
+- Docker image on Python 3.13 with the correct license label.
+
 ## [4.8.0] — 2026-05-24
 
 ### Added
