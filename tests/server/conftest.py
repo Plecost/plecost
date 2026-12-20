@@ -44,7 +44,7 @@ def redis_url() -> Iterator[str]:
         run = subprocess.run(
             ["docker", "--context", "lighter", "run", "-d", "--rm", "--name", name,
              "-p", f"127.0.0.1:{port}:6379", "redis:7-alpine"],
-            capture_output=True, text=True, timeout=120,
+            check=False, capture_output=True, text=True, timeout=120,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
         pytest.fail(f"No Redis: set PLECOST_TEST_REDIS_URL or install Docker (context lighter): {exc}")
@@ -58,7 +58,7 @@ def redis_url() -> Iterator[str]:
             time.sleep(0.2)
         yield f"redis://127.0.0.1:{port}/0"
     finally:
-        subprocess.run(["docker", "--context", "lighter", "stop", "-t", "1", name], capture_output=True)
+        subprocess.run(["docker", "--context", "lighter", "stop", "-t", "1", name], check=False, capture_output=True)
 
 
 @asynccontextmanager
