@@ -5,6 +5,7 @@ import pytest
 from typer.testing import CliRunner
 
 from plecost.server import cli
+from plecost.server.settings import ApiSettings, WorkerSettings
 
 TOKEN = "t" * 32
 runner = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1"})
@@ -56,7 +57,7 @@ def test_worker_flag_and_env_both_set_a_value(
 ) -> None:
     seen: list[dict[str, object]] = []
 
-    def stop(**kwargs: object) -> cli.WorkerSettings:
+    def stop(**kwargs: object) -> WorkerSettings:
         seen.append(kwargs)
         raise ValueError("stop here")
 
@@ -75,7 +76,7 @@ def test_worker_flag_and_env_both_set_a_value(
 def test_api_flag_and_env_both_set_a_value(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[dict[str, object]] = []
 
-    def stop(**kwargs: object) -> cli.ApiSettings:
+    def stop(**kwargs: object) -> ApiSettings:
         seen.append(kwargs)
         raise ValueError("stop here")
 
@@ -162,7 +163,7 @@ def test_builtin_maximums_match_the_request_model_bounds() -> None:
 def test_api_idle_timeout_flag_and_env_reach_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[dict[str, object]] = []
 
-    def stop(**kwargs: object) -> cli.ApiSettings:
+    def stop(**kwargs: object) -> ApiSettings:
         seen.append(kwargs)
         raise ValueError("stop here")
 

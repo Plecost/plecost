@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -64,26 +65,26 @@ def _full() -> ScanResult:
 
 
 @pytest.mark.parametrize("build", [_minimal, _full])
-def test_report_roundtrip(build):
+def test_report_roundtrip(build: Callable[[], ScanResult]) -> None:
     raw = JSONReporter(build()).to_string()
     report = ScanReport.model_validate_json(raw)
     assert report.model_dump(mode="json") == json.loads(raw)
 
 
-def test_full_report_is_really_full():
+def test_full_report_is_really_full() -> None:
     report = ScanReport.model_validate_json(JSONReporter(_full()).to_string())
     assert set(report.findings_by_category) == {"cve", "hsts"}
     assert report.woocommerce and report.wp_ecommerce and report.magecart
 
 
-def test_unknown_key_rejected():
+def test_unknown_key_rejected() -> None:
     doc = json.loads(JSONReporter(_minimal()).to_string())
     doc["surprise"] = 1
     with pytest.raises(ValidationError):
         ScanReport.model_validate(doc)
 
 
-def test_unknown_nested_key_rejected():
+def test_unknown_nested_key_rejected() -> None:
     doc = json.loads(JSONReporter(_full()).to_string())
     doc["plugins"][0]["surprise"] = 1
     with pytest.raises(ValidationError):

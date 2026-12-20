@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -32,8 +33,13 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _settings(redis_url: str, **kw: int) -> ApiSettings:
-    return ApiSettings(redis_url=redis_url, api_token=TOKEN, signing_secret=SECRET, **kw)
+def _settings(redis_url: str, max_concurrency: int | None = None, idle_timeout: int | None = None) -> ApiSettings:
+    base = ApiSettings(redis_url=redis_url, api_token=TOKEN, signing_secret=SECRET)
+    return replace(
+        base,
+        max_concurrency=base.max_concurrency if max_concurrency is None else max_concurrency,
+        idle_timeout=base.idle_timeout if idle_timeout is None else idle_timeout,
+    )
 
 
 @asynccontextmanager
@@ -43,9 +49,11 @@ async def _async_worker(redis_url: str, tmp_path: Path, *flags: str) -> AsyncIte
 
 
 @asynccontextmanager
-async def api(redis_url: str, **kw: int) -> AsyncIterator[httpx.AsyncClient]:
+async def api(
+    redis_url: str, max_concurrency: int | None = None, idle_timeout: int | None = None
+) -> AsyncIterator[httpx.AsyncClient]:
     """The real app with its lifespan, called through ASGI (a fixture would split enter/exit across tasks)."""
-    app = create_app(_settings(redis_url, **kw))
+    app = create_app(_settings(redis_url, max_concurrency, idle_timeout))
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as c,

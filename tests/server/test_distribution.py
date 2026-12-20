@@ -80,7 +80,10 @@ async def run_scans(redis_url: str, url: str, count: int) -> list[str]:
 
 def test_max_concurrent_counts_overlap() -> None:
     t = datetime(2026, 1, 1)
-    sec = lambda n: t.replace(second=n)
+
+    def sec(n: int) -> datetime:
+        return t.replace(second=n)
+
     assert max_concurrent([(sec(0), sec(5)), (sec(5), sec(9))]) == 1
     assert max_concurrent([(sec(0), sec(5)), (sec(4), sec(9))]) == 2
 

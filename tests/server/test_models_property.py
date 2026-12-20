@@ -84,7 +84,8 @@ def valid_requests(draw: st.DrawFn) -> ScanRequest:
     try:
         return ScanRequest.model_validate(payload)
     except ValidationError:
-        return draw(st.nothing())
+        req: ScanRequest = draw(st.nothing())
+        return req
 
 
 _operator = st.none() | st.text(min_size=1, max_size=40)

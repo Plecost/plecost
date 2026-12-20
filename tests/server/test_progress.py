@@ -4,8 +4,10 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import TypeVar
 
 from coredis import Redis
+from coredis.commands.request import CommandRequest
 
 from plecost.server.progress import (
     ProgressWriter,
@@ -20,21 +22,24 @@ from plecost.server.progress import (
     write_worker_heartbeat,
 )
 
+R = TypeVar("R")
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class CountingRedis(Redis[str]):
     sets = 0
 
-    async def set(self, *args, **kwargs):
-        self.sets += 1
-        return await super().set(*args, **kwargs)
+    async def execute_command(self, command: CommandRequest[R]) -> R:
+        if command.name == b"SET":
+            self.sets += 1
+        return await super().execute_command(command)
 
 
 @asynccontextmanager
 async def open_redis(url: str) -> AsyncIterator[CountingRedis]:
     # Entered inside the test itself: coredis/anyio scopes must exit in the task that entered them.
     client = CountingRedis.from_url(url, decode_responses=True)
+    assert isinstance(client, CountingRedis)
     async with client:
         await client.flushdb()
         try:
