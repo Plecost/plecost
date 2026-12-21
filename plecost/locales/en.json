@@ -348,7 +348,7 @@
     },
     "pc_ssl_003": {
       "title": "HSTS not configured",
-      "description": "HSTS is not configured.",
+      "description": "HSTS is not configured. Not emitted: retired ID, this finding is reported as PC-HDR-001.",
       "remediation": "Enable HSTS in web server configuration."
     },
     "pc_dbg_001": {
@@ -358,7 +358,7 @@
     },
     "pc_dbg_003": {
       "title": "PHP version exposed via X-Powered-By",
-      "description": "PHP version is disclosed in the X-Powered-By response header.",
+      "description": "PHP version is disclosed in the X-Powered-By response header. Not emitted: retired ID, this finding is reported as PC-HDR-008.",
       "remediation": "Set expose_php = Off in php.ini"
     },
     "pc_cnt_001": {

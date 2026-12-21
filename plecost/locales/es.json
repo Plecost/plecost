@@ -307,7 +307,7 @@
     },
     "pc_ssl_003": {
       "title": "HSTS no configurado",
-      "description": "HSTS no está configurado.",
+      "description": "HSTS no está configurado. No se emite: ID retirado, este hallazgo se reporta como PC-HDR-001.",
       "remediation": "Habilitar HSTS en la configuración del servidor web."
     },
     "pc_dbg_001": {
@@ -317,7 +317,7 @@
     },
     "pc_dbg_003": {
       "title": "Versión PHP expuesta via X-Powered-By",
-      "description": "La versión de PHP está revelada en la cabecera de respuesta X-Powered-By.",
+      "description": "La versión de PHP está revelada en la cabecera de respuesta X-Powered-By. No se emite: ID retirado, este hallazgo se reporta como PC-HDR-008.",
       "remediation": "Establecer expose_php = Off en php.ini"
     },
     "pc_cnt_001": {
