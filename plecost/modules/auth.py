@@ -25,8 +25,13 @@ class AuthModule(ScanModule):
                 "wp-submit": "Log In", "redirect_to": "/wp-admin/",
                 "testcookie": "1",
             }
-            r = await http.post(login_url, data=data)
-            if r.status_code in (200, 302) and "wp-admin" in r.text + r.headers.get("location", ""):
+            # No redirects: the Set-Cookie of a real login is on the 302 itself.
+            r = await http.post(login_url, data=data, follow_redirects=False)
+            # A failed login returns 200 with a form full of wp-admin links: never match the body.
+            cookies = r.headers.get_list("set-cookie")
+            logged_in = any(c.startswith("wordpress_logged_in_") for c in cookies)
+            to_admin = r.status_code == 302 and "/wp-admin" in r.headers.get("location", "")
+            if logged_in or to_admin:
                 ctx.add_finding(Finding(
                     id="PC-AUTH-001", remediation_id="REM-AUTH-001",
                     title="Successful authentication with provided credentials",
@@ -43,8 +48,9 @@ class AuthModule(ScanModule):
 
     async def _check_open_registration(self, ctx: ScanContext, http: PlecostHTTPClient) -> None:
         try:
-            r = await http.get(f"{ctx.url}/wp-login.php?action=register")
-            if r.status_code == 200 and "user_login" in r.text:
+            # Closed registration redirects to the login form, which also has user_login.
+            r = await http.get(f"{ctx.url}/wp-login.php?action=register", follow_redirects=False)
+            if r.status_code == 200 and ('id="registerform"' in r.text or "user_email" in r.text):
                 ctx.add_finding(Finding(
                     id="PC-AUTH-002", remediation_id="REM-AUTH-002",
                     title="Open user registration enabled",

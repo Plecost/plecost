@@ -16,14 +16,18 @@ _SQL_ERROR_RE = re.compile(
     r'(you have an error in your sql syntax|mysql_fetch|wpdb error|warning.*mysql)',
     re.IGNORECASE,
 )
+# Needs a PHP error context; bare "unserialize()" / class names can be a reflected payload.
 _INJECT_RE = re.compile(
-    r'(__wakeup|unserialize\(\)|class.*evil|fatal error.*unserialized)',
+    r'(fatal error|warning|notice|uncaught)[^\n]{0,200}(unserialize\(\)|__wakeup|__PHP_Incomplete_Class)',
     re.IGNORECASE,
 )
 
 
 # Raw PHP source or a bootstrap error from a plugin file requested outside WordPress.
 _PHP_ARTIFACT_RE = re.compile(r"<\?php|fatal error|wpsc|abspath|add_action", re.IGNORECASE)
+
+
+_EVIL = 'O:4:"Evil":0:{}'  # echoed payload is stripped before matching
 
 
 class WPECommerceModule(ScanModule):
@@ -404,7 +408,7 @@ class WPECommerceModule(ScanModule):
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
             checks_run.append("cve_2026_1235")
-            if r.status_code in (200, 500) and _INJECT_RE.search(r.text[:4096]):
+            if r.status_code in (200, 500) and _INJECT_RE.search(r.text[:4096].replace(_EVIL, "")):
                 ctx.add_finding(Finding(
                     id="PC-WPEC-021",
                     remediation_id="REM-WPEC-021",

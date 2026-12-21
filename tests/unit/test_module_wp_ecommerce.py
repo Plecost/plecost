@@ -276,6 +276,34 @@ async def test_cve_2026_1235_detected(ctx_semi: ScanContext) -> None:
     assert any(f.id == "PC-WPEC-021" for f in ctx_semi.findings)
 
 
+async def test_cve_2026_1235_reflected_payload_is_not_a_finding(ctx_semi: ScanContext) -> None:
+    reflected = (
+        '<html><body class="evil-theme"><div class="evil">class Evil</div>'
+        '<p>Unknown product: O:4:"Evil":0:{}</p></body></html>'
+    )
+    async with respx.mock:
+        respx.get(_PLUGIN_README_URL).mock(return_value=_readme_200())
+        respx.post(_ADMIN_AJAX_URL).mock(return_value=httpx.Response(200, text=reflected))
+        respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
+        async with PlecostHTTPClient(ctx_semi.opts) as http:
+            await WPECommerceModule().run(ctx_semi, http)
+    assert not any(f.id == "PC-WPEC-021" for f in ctx_semi.findings)
+
+
+async def test_cve_2026_1235_php_unserialize_error_detected(ctx_semi: ScanContext) -> None:
+    err = (
+        "<br />\n<b>Warning</b>:  unserialize(): Error at offset 0 of 12 bytes in "
+        "<b>/var/www/html/wp-content/plugins/wp-e-commerce/wpsc-includes/cart.class.php</b> on line 99<br />"
+    )
+    async with respx.mock:
+        respx.get(_PLUGIN_README_URL).mock(return_value=_readme_200())
+        respx.post(_ADMIN_AJAX_URL).mock(return_value=httpx.Response(200, text=err))
+        respx.route(url__regex=r".*").mock(return_value=_DEFAULT_404)
+        async with PlecostHTTPClient(ctx_semi.opts) as http:
+            await WPECommerceModule().run(ctx_semi, http)
+    assert any(f.id == "PC-WPEC-021" for f in ctx_semi.findings)
+
+
 async def test_cve_2026_1235_passive_skipped(ctx: ScanContext) -> None:
     async with respx.mock:
         respx.get(_PLUGIN_README_URL).mock(return_value=_readme_200())
