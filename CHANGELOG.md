@@ -1,3 +1,10 @@
+## [4.12.2] — 2026-12-21
+
+### Fixed
+- **`update-db` rebuilds an outdated CVE database** instead of patching it: a database from an older baseline (no `full_baseline` marker, e.g. built by the legacy pipeline) is replaced with `full.json` in one transaction, after the download is verified. Before, wrong legacy rows stayed forever (for example Elementor Pro CVEs reported on the free Elementor). Every existing database does one full download after upgrading; then daily updates are incremental again.
+- CVE titles no longer start with NVD's placeholder product name: "contact-form-7 < 5.3.2" instead of "n/a < 5.3.2".
+- PC-XMLRPC-006 no longer claims rate limiting when the first XML-RPC login call is refused (HTTP 403/406): it now reads "XML-RPC Authentication Calls Blocked" and says pingback and multicall may still be exposed. Rate limiting is reported only for a 429 or a block after earlier attempts went through.
+
 ## [4.12.1] — 2026-12-21
 
 ### Fixed
