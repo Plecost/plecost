@@ -89,7 +89,8 @@ def test_worker_check_masks_redis_and_db_passwords(tmp_path: Path, redis_url: st
     bad_db = runner.invoke(
         cli.app, [*args, "--redis-url", redis_url, "--db-url", "postgresql+asyncpg://u:dbpw@127.0.0.1:1/x"]
     )
-    assert bad_db.exit_code != 0
+    assert bad_db.exit_code == 0  # an unreachable CVE DB is a warning, not a restart loop
+    assert "CVE database not ready" in bad_db.output
     assert "dbpw" not in bad_db.output
 
 

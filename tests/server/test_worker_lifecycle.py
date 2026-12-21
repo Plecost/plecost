@@ -217,14 +217,14 @@ async def test_check_with_a_readable_db_url_is_ok(redis_url: str, tmp_path: Path
     assert res.returncode == 0, res.stderr
 
 
-def test_check_fails_when_the_db_url_cannot_be_read(redis_url: str, tmp_path: Path) -> None:
+def test_check_warns_when_the_db_is_not_ready(redis_url: str, tmp_path: Path) -> None:
     missing = _check(redis_url, tmp_path, "--db-url", f"sqlite+aiosqlite:///{tmp_path}/missing.db")
     garbage = tmp_path / "garbage.db"
     garbage.write_text("this is not a sqlite file" * 100)
     broken = _check(redis_url, tmp_path, "--db-url", f"sqlite+aiosqlite:///{garbage}")
     for res in (missing, broken):
-        assert res.returncode != 0
-        assert "cannot read the CVE database" in res.stderr
+        assert res.returncode == 0, res.stderr
+        assert "warning: CVE database not ready" in res.stdout
     assert not (tmp_path / "missing.db").exists()  # the check must not create it
 
 

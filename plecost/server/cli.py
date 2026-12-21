@@ -239,8 +239,12 @@ async def _ping(redis_url: str) -> None:
 
 
 async def _db_error(db_url: str) -> str | None:
-    from plecost.database.update import db_status
+    """Why the CVE DB is not ready (missing file, no tables); raises for a URL/driver that can never work."""
+    from plecost.database.engine import make_engine
+    from plecost.database.update import _resolve_db_url, db_status
 
+    url, _ = _resolve_db_url(db_url)  # DatabaseUpdateError: unsupported URL
+    await make_engine(url).dispose()  # ModuleNotFoundError: asyncpg missing
     return (await db_status(db_url)).error
 
 
@@ -348,10 +352,20 @@ def worker(
             asyncio.run(_ping(settings.redis_url))
         except Exception as exc:
             raise _fail(_masked(f"cannot reach Redis at {settings.redis_url}: {exc}", settings.redis_url)) from exc
-        if settings.db_url is not None:
+    if settings.db_url is not None:
+        try:
             error = asyncio.run(_db_error(settings.db_url))
-            if error is not None:
-                raise _fail(_masked(f"cannot read the CVE database at {settings.db_url}: {error}", settings.db_url))
+        except Exception as exc:
+            raise _fail(_masked(f"cannot use the CVE database at {settings.db_url}: {exc}", settings.db_url)) from exc
+        if error is not None:
+            msg = _masked(
+                f"CVE database not ready ({error}); scans run without CVEs until update-db finishes", settings.db_url
+            )
+            if check:
+                typer.echo(f"warning: {msg}")
+            else:
+                logging.getLogger(__name__).warning(msg)
+    if check:
         typer.echo("ok")
         return
     server.run_sync()

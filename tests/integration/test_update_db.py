@@ -309,6 +309,7 @@ async def test_kev_response_over_the_cap_is_refused(db_url, respx_mock, monkeypa
 
     monkeypatch.setattr(upd, "_JSON_MAX_BYTES", 10)
     _mock_github(respx_mock)
+    respx_mock.get(upd.KEV_URLS[1]).mock(return_value=httpx.Response(200, json={"vulnerabilities": []}))
     with caplog.at_level("WARNING"):
         await update_db(db_url)
     assert "CISA KEV sync failed" in caplog.text and "download exceeds" in caplog.text

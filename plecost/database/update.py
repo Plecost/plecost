@@ -352,6 +352,25 @@ async def _sync_wp_latest_version(sf: async_sessionmaker[AsyncSession]) -> None:
         logger.warning("WordPress latest version sync failed: %s", exc)
 
 
+KEV_URLS = (
+    "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+    # same schema; cisa.gov answers 403 to some datacenter IPs
+    "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json",
+)
+
+
+async def _download_kev() -> bytes:
+    """The KEV catalog from cisa.gov, or from the GitHub mirror when that fails; raises if both fail."""
+    last: Exception | None = None
+    for url in KEV_URLS:
+        try:
+            return await _download_capped(url, _JSON_MAX_BYTES, {"User-Agent": f"plecost/{_plecost_version()}"})
+        except Exception as exc:
+            last = exc
+            logger.info("CISA KEV: %s failed (%s)", url, exc)
+    raise last or RuntimeError("no KEV URL")
+
+
 async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
     """Update has_exploit=True for CVEs listed in the CISA Known Exploited Vulnerabilities catalog.
 
@@ -359,12 +378,8 @@ async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
     If the CISA API is unavailable, a warning is printed and the function returns
     without crashing.
     """
-    
-    _KEV_URL = (
-        "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
-    )
     try:
-        data = json.loads(await _download_capped(_KEV_URL, _JSON_MAX_BYTES))
+        data = json.loads(await _download_kev())
         kev_ids: set[str] = {v["cveID"] for v in data.get("vulnerabilities", []) if v.get("cveID")}
         if not kev_ids:
             logger.info("CISA KEV: empty catalog, nothing to mark.")
@@ -392,12 +407,12 @@ _EPSS_MAX_LINES = 1_000_000
 _EPSS_MAX_LINE_BYTES = 512
 
 
-async def _download_capped(url: str, max_bytes: int) -> bytes:
+async def _download_capped(url: str, max_bytes: int, headers: dict[str, str] | None = None) -> bytes:
     """GET url (following redirects) and abort as soon as the body exceeds max_bytes."""
     buf = bytearray()
     # identity: aiter_raw() skips httpx's decoding, so a gzip-compressed wordpress.org page would arrive undecodable
     async with (
-        httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"Accept-Encoding": "identity"}) as client,
+        httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"Accept-Encoding": "identity", **(headers or {})}) as client,
         client.stream("GET", url) as resp,
     ):
         resp.raise_for_status()

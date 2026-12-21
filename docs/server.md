@@ -161,7 +161,7 @@ A ceiling outside 1 to the built-in maximum makes the API exit with code 2.
 | `--shutdown-grace` | `PLECOST_SHUTDOWN_GRACE` | `300` | Seconds running scans get to finish when the worker is told to stop. |
 | `--idle-timeout` | `PLECOST_IDLE_TIMEOUT` | `60` | Seconds before a stuck queue message is reclaimed. Same value as the API. |
 | `--result-ttl` | `PLECOST_RESULT_TTL` | `86400` | Seconds a finished scan's result (and its progress) stays in Redis, 60 to 604800 (7 days). Same value as the API. |
-| `--check` | none | off | Validate settings, build the worker, ping Redis (and read `--db-url` if given), print `ok` and exit 0. Exit 2 with a message on failure. |
+| `--check` | none | off | Validate settings, build the worker, ping Redis (and look at `--db-url` if given), print `ok` and exit 0. A CVE database that is missing or empty only prints a `warning:` line (scans run without CVEs until `update-db` finishes); an unsupported URL, a missing driver or an unreachable Redis exit 2 with a message. |
 
 Two more flags exist for tuning and are hidden from `--help`: `--heartbeat-interval` (`PLECOST_HEARTBEAT_INTERVAL`, default 10 seconds) and `--heartbeat-ttl` (`PLECOST_HEARTBEAT_TTL`, default 30 seconds). Leave them alone unless you know why.
 
@@ -355,7 +355,7 @@ Check the report itself, not only the status: an empty `findings` list is not pr
 - **Stopping workers:** on SIGTERM a worker stops taking scans and gives running scans `--shutdown-grace` seconds (default 300) to finish. A scan that does not finish is handed back and ends as `failed` with `worker lost or shut down`. Set the pod's `terminationGracePeriodSeconds` larger than `--shutdown-grace`, or Kubernetes kills the worker first. With a single worker that is not restarted, a handed-back scan stays queued until a worker starts.
 - **Buffering caveat:** each worker holds at most `--max-scans` running scans plus one buffered scan. If every slot of that worker is busy with long scans, the buffered scan waits behind them, even when another worker is idle, until it is reclaimed after `--idle-timeout` (60 seconds by default). Lowering `--idle-timeout` shortens that wait but raises the risk that a worker whose event loop is briefly busy loses a running scan, so change it with care and keep the value equal on the API and the workers. Use more workers with lower `--max-scans` rather than a few large ones if latency matters.
 - Give the update job its own CronJob running `plecost update-db` against the same `PLECOST_DB_URL` the workers use. A PostgreSQL database is the practical choice when workers run on several nodes.
-- A worker needs the CVE database reachable at start of each scan, not at process start. `--check --db-url ...` verifies it.
+- A worker needs the CVE database reachable at start of each scan, not at process start. `--check --db-url ...` warns when it is not ready yet, so workers are not restarted before the first `update-db`.
 
 ## Security
 
