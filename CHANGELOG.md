@@ -1,3 +1,14 @@
+## [4.12.1] — 2026-12-21
+
+### Fixed
+- **False positives**: PC-AUTH-001 (a failed login page counted as a successful login; now only the `wordpress_logged_in_` cookie or a redirect to `/wp-admin` count), PC-AUTH-002 (closed registration redirected to the login form counted as open; now needs the real register form), PC-WPEC-021 (a page echoing the payload matched; now needs a PHP unserialize error).
+- `plecost-server worker --check` and worker startup warn instead of failing when the CVE database is missing or empty (scans run without CVEs until `update-db` finishes), so a first deploy no longer restart-loops.
+- CISA KEV download falls back to the official GitHub mirror (`cisagov/kev-data`) when cisa.gov refuses the request (seen from datacenter IPs), and sends a `plecost/<version>` User-Agent.
+- PC-REST-002 severity is LOW in the catalog, as the module reports it; PC-SSL-003 and PC-DBG-003 are marked as retired in `plecost explain` (reported as PC-HDR-001 and PC-HDR-008). A contract test keeps module and catalog severities in step.
+
+### Changed
+- `update-db` applies patches in batches (two queries per 2,000 records instead of two per record): about 25 times faster on PostgreSQL in a local test, more behind PgBouncer.
+
 ## [4.12.0] — 2026-12-21
 
 ### Added
