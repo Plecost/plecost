@@ -29,29 +29,39 @@ async def apply_magecart_patch(
     deletes = patch_data.get("deletes", [])
 
     async with sf() as session:
-        # Upserts
+        # Prefetch every touched row in a few IN queries (one round trip per batch, not per row)
+        domains = list({r["domain"] for r in upserts} | set(deletes))
+        rows: dict[str, MagecartDomain] = {}
+        for i in range(0, len(domains), UPSERT_BATCH_SIZE):
+            result = await session.execute(
+                select(MagecartDomain).where(MagecartDomain.domain.in_(domains[i:i + UPSERT_BATCH_SIZE]))
+            )
+            rows.update({m.domain: m for m in result.scalars()})
+
         upserted = 0
         for record in upserts:
-            existing = await session.get(MagecartDomain, record["domain"])
+            existing = rows.get(record["domain"])
             if existing:
                 existing.category = record.get("category", existing.category)
                 existing.source = record.get("source", existing.source)
                 existing.added_date = record.get("added_date", existing.added_date)
                 existing.is_active = record.get("is_active", existing.is_active)
             else:
-                session.add(MagecartDomain(
+                new = MagecartDomain(
                     domain=record["domain"],
                     category=record.get("category", "magecart"),
                     source=record.get("source", ""),
                     added_date=record.get("added_date", ""),
                     is_active=record.get("is_active", True),
-                ))
+                )
+                session.add(new)
+                rows[record["domain"]] = new
             upserted += 1
 
         # Soft-deletes: set is_active=False
         deleted = 0
         for domain in deletes:
-            row = await session.get(MagecartDomain, domain)
+            row = rows.get(domain)
             if row:
                 row.is_active = False
                 deleted += 1
@@ -164,38 +174,34 @@ async def _apply_upserts(session: AsyncSession, upserts: list[PatchRecord]) -> i
     deduped_records = list(deduped.values())
 
     count = 0
-    for record in deduped_records:
+    for start in range(0, len(deduped_records), UPSERT_BATCH_SIZE):
+        batch = deduped_records[start:start + UPSERT_BATCH_SIZE]
+        cve_ids = list({r["cve_id"] for r in batch})
         # AC-1: remove from rejected_cves before reinserting into normalized_vulns
-        await session.execute(
-            delete(RejectedCve).where(RejectedCve.cve_id == record["cve_id"])
-        )
-
-        # Find existing by (cve_id, slug) — portable across SQLite and PostgreSQL
-        result = await session.execute(
-            select(NormalizedVuln).where(
-                NormalizedVuln.cve_id == record["cve_id"],
-                NormalizedVuln.slug == record["slug"],
-            )
-        )
-        existing = result.scalar_one_or_none()
-        values = _build_values(record)
-        if existing:
-            for k, v in values.items():
-                setattr(existing, k, v)
-        else:
-            session.add(NormalizedVuln(**values))
-        count += 1
-        # Flush every UPSERT_BATCH_SIZE to avoid holding too many objects in memory
-        if count % UPSERT_BATCH_SIZE == 0:
-            logger.debug("Flushed batch at %d records", count)
-            # A failed flush must abort the whole patch: swallowing it would lose CVEs
-            # while last_patch_date advances, so the next run would never retry them.
-            async with session.begin_nested():
-                try:
-                    await session.flush()
-                except Exception:
-                    logger.error("Batch flush failed at %d records — aborting patch", count)
-                    raise
+        await session.execute(delete(RejectedCve).where(RejectedCve.cve_id.in_(cve_ids)))
+        # One SELECT for the whole batch; (cve_id, slug) matched in Python — portable SQLite/PG
+        result = await session.execute(select(NormalizedVuln).where(NormalizedVuln.cve_id.in_(cve_ids)))
+        existing_rows = {(v.cve_id, v.slug): v for v in result.scalars()}
+        for record in batch:
+            values = _build_values(record)
+            existing = existing_rows.get((record["cve_id"], record["slug"]))
+            if existing:
+                for k, v in values.items():
+                    setattr(existing, k, v)
+            else:
+                session.add(NormalizedVuln(**values))
+            count += 1
+        if len(batch) < UPSERT_BATCH_SIZE:
+            break  # partial last batch: the caller's commit flushes it, no savepoint needed
+        logger.debug("Flushed batch at %d records", count)
+        # A failed flush must abort the whole patch: swallowing it would lose CVEs
+        # while last_patch_date advances, so the next run would never retry them.
+        async with session.begin_nested():
+            try:
+                await session.flush()
+            except Exception:
+                logger.error("Batch flush failed at %d records — aborting patch", count)
+                raise
     return count
 
 
@@ -206,27 +212,27 @@ async def _apply_deletes(
     upserted_ids: set[str] | None = None,
 ) -> int:
     """Move deleted CVEs to rejected_cves table instead of physical delete."""
-    count = 0
     now = patch_date or datetime.now(UTC).strftime("%Y-%m-%d")
     skip = upserted_ids or set()
-    for cve_id in cve_ids:
-        # AC-2: skip cve_ids that were also upserted in this patch (upsert wins)
-        if cve_id in skip:
+    # AC-2: skip cve_ids that were also upserted in this patch (upsert wins); dedupe, keep order
+    ids = [c for c in dict.fromkeys(cve_ids) if c not in skip]
+    count = 0
+    for start in range(0, len(ids), UPSERT_BATCH_SIZE):
+        chunk = ids[start:start + UPSERT_BATCH_SIZE]
+        # AC-6: only ids currently in normalized_vulns go to rejected_cves
+        in_vulns = set((await session.execute(
+            select(NormalizedVuln.cve_id).where(NormalizedVuln.cve_id.in_(chunk)).distinct()
+        )).scalars())
+        if not in_vulns:
             continue
-        # AC-6: only add to rejected_cves if the cve_id currently exists in normalized_vulns
-        # Use a minimal existence query (loads only cve_id column, not full ORM object)
-        in_vulns = await session.execute(
-            select(NormalizedVuln.cve_id).where(NormalizedVuln.cve_id == cve_id).limit(1)
-        )
-        if in_vulns.scalar_one_or_none() is None:
-            continue
-        # Check if already in rejected
-        existing = await session.get(RejectedCve, cve_id)
-        if not existing:
-            session.add(RejectedCve(cve_id=cve_id, reason="deleted", rejected_at=now))
-        # Remove from normalized_vulns
-        await session.execute(delete(NormalizedVuln).where(NormalizedVuln.cve_id == cve_id))
-        count += 1
+        already = set((await session.execute(
+            select(RejectedCve.cve_id).where(RejectedCve.cve_id.in_(in_vulns))
+        )).scalars())
+        for cve_id in chunk:
+            if cve_id in in_vulns and cve_id not in already:
+                session.add(RejectedCve(cve_id=cve_id, reason="deleted", rejected_at=now))
+        await session.execute(delete(NormalizedVuln).where(NormalizedVuln.cve_id.in_(in_vulns)))
+        count += len(in_vulns)
     return count
 
 
