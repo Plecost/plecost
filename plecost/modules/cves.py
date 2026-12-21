@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from rich.markup import escape as markup_escape
 
 from plecost.database.store import CVEStore, VulnerabilityRecord
@@ -14,6 +16,17 @@ _SEVERITY_MAP = {
     "MEDIUM": Severity.MEDIUM,
     "LOW": Severity.LOW,
 }
+
+
+# NVD uses these as the product name when the vendor gave none; the DB title then starts with it.
+_PLACEHOLDER_NAME_RE = re.compile(r"^\s*(?:n/a|na|none|unknown|-)(?=\s|$)", re.IGNORECASE)
+
+
+def _clean_title(title: str, slug: str) -> str:
+    """Replace a leading placeholder product name ("n/a < 5.3.2") with the component slug."""
+    if not title.strip():
+        return slug
+    return _PLACEHOLDER_NAME_RE.sub(slug, title, count=1)
 
 
 class CVEsModule(ScanModule):
@@ -60,7 +73,7 @@ class CVEsModule(ScanModule):
         )
         return PluginVuln(
             cve_id=vuln.cve_id,
-            title=vuln.title,
+            title=_clean_title(vuln.title, vuln.software_slug),
             severity=vuln.severity,
             cvss_score=vuln.cvss_score,
             has_exploit=vuln.has_exploit,
@@ -86,7 +99,7 @@ class CVEsModule(ScanModule):
         return Finding(
             id=f"PC-CVE-{vuln.cve_id}",
             remediation_id=f"REM-CVE-{vuln.cve_id}",
-            title=f"{markup_escape(vuln.title)} ({markup_escape(vuln.cve_id)})",
+            title=f"{markup_escape(_clean_title(vuln.title, vuln.software_slug))} ({markup_escape(vuln.cve_id)})",
             severity=sev,
             description=f"{markup_escape(vuln.description.rstrip('.'))}.{exploit_note} Affects versions {version_range}.",
             evidence=evidence,

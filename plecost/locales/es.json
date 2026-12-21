@@ -156,9 +156,9 @@
       "remediation": "Implementar limitación de tasa a través de un WAF, plugin de seguridad o Fail2Ban, o deshabilitar XML-RPC completamente."
     },
     "pc_xmlrpc_006": {
-      "title": "Protecciones XML-RPC Activas",
-      "description": "El endpoint xmlrpc.php es accesible, pero las defensas activas (WAF/Limitación de tasa) bloquearon con éxito los intentos repetidos de autenticación.",
-      "remediation": "No se requiere acción inmediata. Las defensas están funcionando como se esperaba."
+      "title": "Llamadas de autenticación XML-RPC bloqueadas",
+      "description": "Las llamadas de autenticación XML-RPC están bloqueadas (por un WAF, un limitador de tasa o el propio WordPress). Esto solo cubre los intentos de login; otros métodos XML-RPC como pingback o multicall pueden seguir expuestos.",
+      "remediation": "No se requiere acción para este hallazgo. Revisa los demás hallazgos XML-RPC y desactiva XML-RPC si no se usa."
     },
     "pc_rest_001": {
       "title": "Enlace REST API expuesto en cabecera HTML",

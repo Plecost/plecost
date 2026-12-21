@@ -200,3 +200,46 @@ async def test_pc_xmlrpc_007_not_emitted_when_no_publish_methods(ctx):
         async with PlecostHTTPClient(ctx.opts) as http:
             await XMLRPCModule().run(ctx, http)
     assert not any(f.id == "PC-XMLRPC-007" for f in ctx.findings)
+
+
+_FAULT_403 = """<?xml version="1.0"?><methodResponse><fault><value><struct>
+<member><name>faultCode</name><value><int>403</int></value></member>
+</struct></value></fault></methodResponse>"""
+
+
+async def _run_auth_sequence(ctx, responses):
+    calls = iter(responses)
+
+    def side_effect(request):
+        return next(calls, responses[-1])
+
+    async with respx.mock:
+        respx.get("https://example.com/xmlrpc.php").mock(return_value=httpx.Response(405, text="POST only"))
+        respx.post("https://example.com/xmlrpc.php").mock(side_effect=side_effect)
+        async with PlecostHTTPClient(ctx.opts) as http:
+            await XMLRPCModule().run(ctx, http)
+    return next((f for f in ctx.findings if f.id == "PC-XMLRPC-006"), None)
+
+
+async def test_006_first_call_403_is_not_rate_limiting(ctx):
+    f = await _run_auth_sequence(ctx, [httpx.Response(403, text="Forbidden")])
+    assert f is not None
+    assert f.evidence["blocked_on_attempt"] == 1
+    assert f.evidence["protection_type"] == "Authentication calls blocked"
+    assert "HTTP 403" in f.description
+    assert "rate limiter blocked" not in f.description
+
+
+async def test_006_later_429_is_rate_limiting(ctx):
+    f = await _run_auth_sequence(
+        ctx, [httpx.Response(200, text=_FAULT_403), httpx.Response(429, text="slow down")]
+    )
+    assert f is not None
+    assert f.evidence["blocked_on_attempt"] == 2
+    assert f.evidence["protection_type"] == "WAF/Rate-limiter"
+
+
+async def test_006_not_emitted_without_block(ctx):
+    f = await _run_auth_sequence(ctx, [httpx.Response(200, text=_FAULT_403)])
+    assert f is None
+    assert any(x.id == "PC-XMLRPC-005" for x in ctx.findings)

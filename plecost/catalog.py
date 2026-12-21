@@ -86,10 +86,10 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "remediation_id": "REM-XMLRPC-005",
     },
     "PC-XMLRPC-006": {
-        "title": "XML-RPC Guardrails Active",
+        "title": "XML-RPC Authentication Calls Blocked",
         "severity": "INFO",
-        "description": "The xmlrpc.php endpoint is accessible, but active defenses (WAF/Rate Limiting) successfully blocked repeated authentication attempts.",
-        "remediation": "No immediate action required. Defenses are working as expected.",
+        "description": "XML-RPC authentication calls are blocked (by a WAF, a rate limiter or WordPress itself). This only covers login attempts; other XML-RPC methods such as pingback or multicall can still be exposed.",
+        "remediation": "No action needed for this finding. Review the other XML-RPC findings and disable XML-RPC if it is unused.",
         "references": [],
         "remediation_id": "REM-XMLRPC-006",
     },

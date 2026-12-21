@@ -197,9 +197,9 @@
       "remediation": "Implement rate limiting via a WAF, security plugin, or Fail2Ban, or disable XML-RPC entirely."
     },
     "pc_xmlrpc_006": {
-      "title": "XML-RPC Guardrails Active",
-      "description": "The xmlrpc.php endpoint is accessible, but active defenses (WAF/Rate Limiting) successfully blocked repeated authentication attempts.",
-      "remediation": "No immediate action required. Defenses are working as expected."
+      "title": "XML-RPC Authentication Calls Blocked",
+      "description": "XML-RPC authentication calls are blocked (by a WAF, a rate limiter or WordPress itself). This only covers login attempts; other XML-RPC methods such as pingback or multicall can still be exposed.",
+      "remediation": "No action needed for this finding. Review the other XML-RPC findings and disable XML-RPC if it is unused."
     },
     "pc_rest_001": {
       "title": "REST API link exposed in HTML head",

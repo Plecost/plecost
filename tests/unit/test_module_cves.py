@@ -190,3 +190,18 @@ async def test_vulns_list_all_known_when_version_unknown():
     await CVEsModule(store).run(ctx, None)
     assert len(ctx.plugins[0].vulns) == 1
     assert ctx.findings == []
+
+
+@pytest.mark.parametrize("raw", ["n/a < 5.3.2", "N/A < 5.3.2", "- < 5.3.2", "unknown < 5.3.2"])
+async def test_placeholder_product_name_replaced_by_slug(raw):
+    ctx = ScanContext(ScanOptions(url="https://example.com"))
+    ctx.is_wordpress = True
+    ctx.add_plugin(Plugin("contact-form-7", "5.3", None, "/wp-content/plugins/contact-form-7/"))
+    vuln = _make_vuln("CVE-2020-35489", software_slug="contact-form-7", title=raw)
+    store = MagicMock(spec=CVEStore)
+    store.get_epss = AsyncMock(return_value={})
+    store.get_rejected_ids = AsyncMock(return_value=set())
+    store.find = AsyncMock(return_value=[vuln])
+    await CVEsModule(store).run(ctx, MagicMock())
+    assert ctx.findings[0].title == "contact-form-7 < 5.3.2 (CVE-2020-35489)"
+    assert ctx.plugins[0].vulns[0].title == "contact-form-7 < 5.3.2"

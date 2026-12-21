@@ -118,16 +118,21 @@ class XMLRPCModule(ScanModule):
                 cvss_score=7.5, module=self.name
             ))
         else:
-            # Optional: Add an informational finding that guardrails ARE active
+            # A block on the very first call is not rate limiting: nothing was counted yet.
             if blocked_status == 405:
                 protection_type = "WordPress application-level (methods disabled via xmlrpc_enabled filter)"
-            else:
+                detail = "WordPress disabled the authenticated XML-RPC methods (faultCode 405)."
+            elif blocked_on_attempt > 1 or blocked_status == 429:
                 protection_type = "WAF/Rate-limiter"
+                detail = f"A WAF or rate limiter blocked repeated authentication attempts on attempt {blocked_on_attempt}."
+            else:
+                protection_type = "Authentication calls blocked"
+                detail = f"XML-RPC authentication calls are blocked (HTTP {blocked_status}) from the first attempt."
             ctx.add_finding(Finding(
                 id="PC-XMLRPC-006", remediation_id="REM-XMLRPC-006",
-                title="XML-RPC Guardrails Active",
+                title="XML-RPC Authentication Calls Blocked",
                 severity=Severity.INFO,
-                description=f"The xmlrpc.php endpoint is accessible, but active defenses (WAF/Rate Limiting) blocked repeated authentication attempts on attempt {blocked_on_attempt}.",
+                description=f"{detail} This only covers login attempts; other XML-RPC methods (pingback, multicall) can still be exposed, see the other XML-RPC findings.",
                 evidence={
                     "url": xmlrpc_url,
                     "blocked_on_attempt": blocked_on_attempt,
