@@ -72,9 +72,12 @@ async def apply_magecart_patch(
     return upserted, deleted
 
 
-async def apply_patch(patch_data: Patch, sf: async_sessionmaker[AsyncSession]) -> tuple[int, int]:
+async def apply_patch(
+    patch_data: Patch, sf: async_sessionmaker[AsyncSession], replace: bool = False,
+) -> tuple[int, int]:
     """
     Apply a single JSON patch to the local database.
+    replace=True (full baseline load): the vulnerability tables are emptied in the same transaction as the upserts.
     Returns (upserted_count, deleted_count).
     Two-phase: validate first, then single transaction.
     """
@@ -97,6 +100,10 @@ async def apply_patch(patch_data: Patch, sf: async_sessionmaker[AsyncSession]) -
 
     # Phase 2: single transaction
     async with sf() as session:
+        if replace:  # same transaction as the upserts: a failure leaves the old contents untouched
+            await session.execute(delete(NormalizedVuln))
+            await session.execute(delete(RejectedCve))
+            await session.execute(delete(DbMetadata).where(DbMetadata.key == METADATA_KEY_LAST_PATCH))
         upserted = await _apply_upserts(session, upserts)
         deleted = await _apply_deletes(session, deletes, patch_date, upserted_ids)
         if patch_date:

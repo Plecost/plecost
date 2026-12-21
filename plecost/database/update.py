@@ -53,6 +53,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 LOCK_KEY = "update_lock"
+BASELINE_KEY = "full_baseline"  # index schema of the full.json this DB was built from; missing = legacy pipeline
 LOCK_TTL = timedelta(minutes=30)
 DEFAULT_SQLITE_PATH = Path.home() / ".plecost" / "db" / "plecost.db"
 
@@ -627,7 +628,8 @@ async def _run_update(
     result.index_checksum = remote_checksum
     result.last_patch_date = await get_last_patch_date(sf)
     await _sync_wp_latest_version(sf)  # cheap; refreshed even when the CVE data is current
-    if await _get_metadata(sf, "index_checksum") == remote_checksum and not force_full:
+    stored_baseline = await _get_metadata(sf, BASELINE_KEY)
+    if await _get_metadata(sf, "index_checksum") == remote_checksum and not force_full and stored_baseline is not None:
         logger.info("CVE database is already up to date.")
         if await _wordlists_empty(sf):  # a DB built before the wordlist sync existed: fill it without a full reload
             await _sync_active_installs(sf)
@@ -638,8 +640,11 @@ async def _run_update(
     stored_generated_at = await _get_metadata(sf, "index_generated_at")
     _check_index_freshness(index, stored_generated_at, allow_unsigned)
 
-    if result.last_patch_date is None or force_full:
-        logger.info("First run: downloading full CVE database (~50 MB)...")
+    # full.json is rebuilt daily (its sha changes every day), so the baseline marker is the stable index schema
+    baseline = str(index.get("schema"))
+    rebuild = stored_baseline != baseline
+    if result.last_patch_date is None or force_full or rebuild:
+        logger.info("Downloading full CVE database (~50 MB)%s...", " to rebuild a legacy/outdated DB" if rebuild else "")
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
             tmp_path = Path(tmp.name)
         try:
@@ -652,8 +657,9 @@ async def _run_update(
             await lease.refresh()
             with open(tmp_path, encoding="utf-8") as fh:  # text + dict only, no extra bytes copy
                 patch_data: Patch = json.load(fh)
-            upserted, deleted = await apply_patch(patch_data, sf)
+            upserted, deleted = await apply_patch(patch_data, sf, replace=True)
             del patch_data
+            await _set_metadata(sf, BASELINE_KEY, baseline)
             await lease.refresh()
         finally:
             tmp_path.unlink(missing_ok=True)
