@@ -81,7 +81,7 @@ for slug in contact-form-7 woocommerce ninja-forms duplicator loginizer \
             easy-digital-downloads give woocommerce-gateway-stripe; do
     $WP plugin activate "$slug" || echo "WARNING: could not activate $slug (still installed and detectable)"
 done
-echo "NOTE: wpdiscuz and yith-woocommerce-wishlist are installed but not activated (PHP 8 incompatibility or CLI restriction). Plecost detects them via file headers regardless."
+echo "NOTE: wpdiscuz and yith-woocommerce-wishlist are installed but not activated (PHP 8 incompatibility or CLI restriction). Plecost finds them through readme.txt when they are in the probed wordlist (wpdiscuz: --deep only)."
 
 echo ">>> Installing vulnerable theme..."
 # twentytwenty 1.6 — multiple minor vulnerabilities

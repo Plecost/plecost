@@ -198,7 +198,7 @@ result = await Scanner(ScanOptions(url="https://target.com")).run()
 
 ## DVWP Test Environment (tests/dvwp/)
 - Plugin activation under PHP 8 (`wordpress:6.6`): install all plugins first (no `--activate`), then activate in a loop with `|| true` — prevents one failure from aborting the script
-- `wpdiscuz 7.0.4`: activation hook returns "Permission Denied !!!" via wp-cli — keep installed, not activated; plecost detects it via file headers
+- `wpdiscuz 7.0.4`: activation hook returns "Permission Denied !!!" via wp-cli — keep installed, not activated; plecost finds it only in `--deep` (readme.txt probe; it ranks ~585 by installs, outside the fast top 250)
 - `yith-woocommerce-wishlist 2.2.9`: PHP fatal on activation (curly-brace array syntax removed in PHP 8) — keep installed, not activated
 - `wordfence 7.5.0`: needs `mkdir -p /var/www/html/wp-content/wflogs` before activation or flock() fatal error
 - `wp-content/mu-plugins/` is NOT created by default — `mkdir -p` before placing fixtures
