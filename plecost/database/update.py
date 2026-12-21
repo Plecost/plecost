@@ -360,15 +360,15 @@ KEV_URLS = (
 
 
 async def _download_kev() -> bytes:
-    """The KEV catalog from cisa.gov, or from the GitHub mirror when that fails; raises if both fail."""
-    last: Exception | None = None
+    """The KEV catalog from cisa.gov, or from the GitHub mirror when that fails; raises the cisa.gov error if both fail."""
+    first: Exception | None = None
     for url in KEV_URLS:
         try:
             return await _download_capped(url, _JSON_MAX_BYTES, {"User-Agent": f"plecost/{_plecost_version()}"})
         except Exception as exc:
-            last = exc
+            first = first or exc
             logger.info("CISA KEV: %s failed (%s)", url, exc)
-    raise last or RuntimeError("no KEV URL")
+    raise first or RuntimeError("no KEV URL")
 
 
 async def _sync_cisa_kev(sf: async_sessionmaker[AsyncSession]) -> None:
