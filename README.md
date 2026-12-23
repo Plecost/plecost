@@ -63,7 +63,7 @@ pip install "plecost[fast]"         # adds uvloop (used automatically when insta
 pip install "plecost[server]"       # adds plecost-server: REST API and workers (needs Redis 7+)
 ```
 
-From source (this is version 4.12):
+From source (this is version 4.13):
 
 ```bash
 git clone https://github.com/Plecost/plecost && cd plecost

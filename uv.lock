@@ -834,7 +834,7 @@ wheels = [
 
 [[package]]
 name = "plecost"
-version = "4.12.2"
+version = "4.13.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiolimiter" },

@@ -1,3 +1,11 @@
+## [4.13.0] — 2026-12-23
+
+### Added
+- **PC-CVE-000** (INFO): when a plugin or theme is found without a version, its known CVEs are no longer listed as affecting it; one finding per component says how many could not be checked and lists them (up to 20, most severe first) in `evidence.cves`. The component's `vulns` list is empty in that case. 137 finding IDs.
+
+### Changed
+- `tools/passive_plugins.py` and its report: passive sources (homepage assets, REST namespaces and routes, generator tags, HTML comments, body classes, RSS, one inner page) add no plugin over fast mode on the two lab sites; inactive plugins are only found by probing (`--deep`).
+
 ## [4.12.2] — 2026-12-21
 
 ### Fixed
