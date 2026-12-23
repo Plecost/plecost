@@ -188,7 +188,7 @@ def _store_with_known(vulns: list[VulnerabilityRecord]) -> MagicMock:
 
 
 @pytest.mark.parametrize("kind", ["plugin", "theme"])
-async def test_unknown_version_summarizes_unchecked_and_keeps_all_versions_cve(kind):
+async def test_unknown_version_summarizes_every_known_cve(kind):
     ctx = ScanContext(ScanOptions(url="https://example.com"))
     ctx.is_wordpress = True
     if kind == "plugin":
@@ -201,15 +201,16 @@ async def test_unknown_version_summarizes_unchecked_and_keeps_all_versions_cve(k
     unbounded.version_start_incl = unbounded.version_end_incl = None
     await CVEsModule(_store_with_known([*ranged, unbounded])).run(ctx, None)
 
-    assert [f.id for f in ctx.findings] == ["PC-CVE-CVE-2024-ALL", "PC-CVE-000"]
-    summary = ctx.findings[1]
+    # a row without a range is unknown, not "every version" (same rule as CVEStore.find): summarized too
+    assert [f.id for f in ctx.findings] == ["PC-CVE-000"]
+    summary = ctx.findings[0]
     assert summary.severity == Severity.INFO
-    assert summary.title == "akismet: version unknown, 3 known vulnerabilities not checked"
+    assert summary.title == "akismet: version unknown, 4 known vulnerabilities not checked"
     assert summary.evidence["cves"].splitlines() == [
-        "  • CVE-2024-1 (CRITICAL)", "  • CVE-2024-2 (MEDIUM)", "  • CVE-2024-0 (LOW)"]
+        "  • CVE-2024-1 (CRITICAL)", "  • CVE-2024-ALL (HIGH)", "  • CVE-2024-2 (MEDIUM)", "  • CVE-2024-0 (LOW)"]
     assert summary.evidence["software"] == "akismet" and summary.component is None  # listed, not grouped as a CVE
     component = ctx.plugins[0] if kind == "plugin" else ctx.themes[0]
-    assert [v.cve_id for v in component.vulns] == ["CVE-2024-ALL"]
+    assert component.vulns == []
 
 
 async def test_unknown_version_summary_caps_listed_ids():

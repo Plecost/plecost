@@ -32,11 +32,6 @@ def _clean_title(title: str, slug: str) -> str:
     return _PLACEHOLDER_NAME_RE.sub(slug, title, count=1)
 
 
-def _covers_every_version(vuln: VulnerabilityRecord) -> bool:
-    """No bound at all: the component is affected whatever its version."""
-    return not any((vuln.version_start_incl, vuln.version_start_excl, vuln.version_end_incl, vuln.version_end_excl))
-
-
 class CVEsModule(ScanModule):
     name = "cves"
     depends_on = ["plugins", "themes"]
@@ -80,14 +75,15 @@ class CVEsModule(ScanModule):
     async def _unversioned(
         self, software_type: str, slug: str, rejected_ids: set[str], summaries: list[Finding],
     ) -> list[VulnerabilityRecord]:
-        """Return the CVEs that apply to any version; summarize the rest, which cannot be matched."""
-        known = await self._store.find_all_by_slug(software_type, slug, rejected_ids)
-        affecting = [v for v in known if _covers_every_version(v)]
-        applied = {v.cve_id for v in affecting}
-        unchecked = {v.cve_id: v for v in known if v.cve_id not in applied}
-        if unchecked:
-            summaries.append(self._make_summary(software_type, slug, list(unchecked.values())))
-        return affecting
+        """Summarize the known CVEs, which cannot be matched without a version; none is reported as affecting.
+
+        A row with no version range is not treated as "every version": CVEStore.find() skips those
+        rows for known versions too (the range is unknown, not unbounded).
+        """
+        known = {v.cve_id: v for v in await self._store.find_all_by_slug(software_type, slug, rejected_ids)}
+        if known:
+            summaries.append(self._make_summary(software_type, slug, list(known.values())))
+        return []
 
     def _make_summary(self, software_type: str, slug: str, vulns: list[VulnerabilityRecord]) -> Finding:
         vulns.sort(key=lambda v: (

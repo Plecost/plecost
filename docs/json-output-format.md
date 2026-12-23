@@ -312,7 +312,7 @@ PluginVuln {
 - `plugins[].vulns` — **only CVEs whose range covers the installed version** (the same set that produces the `PC-CVE-*` findings).
 - `findings[]` (module `cves`) — the same CVEs as findings, with severity and remediation.
 
-If `version == null`, `vulns` and the `PC-CVE-*` findings hold only the CVEs with no version bound at all (they apply to any version). The rest are not matched: one `INFO` finding `PC-CVE-000` per component lists them in `evidence.cves` (up to 20, most severe first).
+If `version == null`, no CVE is matched: `vulns` is empty and one `INFO` finding `PC-CVE-000` per component lists its known CVEs in `evidence.cves` (up to 20, most severe first). A CVE stored without a version range is never matched, with or without a version.
 
 ---
 
