@@ -251,7 +251,7 @@ Ready-made GitHub Actions and GitLab jobs, caching the database, and the SARIF r
 
 ### Finding IDs and `explain`
 
-Every finding has a permanent ID, `PC-<MODULE>-<NNN>` (for example `PC-MCFG-001`, `PC-CVE-<CVE-ID>`), and a remediation ID `REM-<MODULE>-<NNN>`. `plecost explain ID` prints the description, severity and remediation of any of the 136 catalogued IDs; `plecost.get_catalog()` returns the same data.
+Every finding has a permanent ID, `PC-<MODULE>-<NNN>` (for example `PC-MCFG-001`, `PC-CVE-<CVE-ID>`), and a remediation ID `REM-<MODULE>-<NNN>`. `plecost explain ID` prints the description, severity and remediation of any of the 137 catalogued IDs; `plecost.get_catalog()` returns the same data.
 
 ### Modules and brute force
 

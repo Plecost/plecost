@@ -178,18 +178,47 @@ async def test_vulns_list_only_versions_affecting_installed(ctx_with_plugins):
     assert not [f for f in ctx_with_plugins.findings if f.id.startswith("PC-CVE-")]
 
 
-async def test_vulns_list_all_known_when_version_unknown():
-    ctx = ScanContext(ScanOptions(url="https://example.com"))
-    ctx.is_wordpress = True
-    ctx.add_plugin(Plugin("woocommerce", None, None, "/wp-content/plugins/woocommerce/"))
+def _store_with_known(vulns: list[VulnerabilityRecord]) -> MagicMock:
     store = MagicMock(spec=CVEStore)
     store.get_rejected_ids = AsyncMock(return_value=set())
     store.get_epss = AsyncMock(return_value={})
     store.find = AsyncMock(return_value=[])
-    store.find_all_by_slug = AsyncMock(return_value=[_make_vuln()])
-    await CVEsModule(store).run(ctx, None)
-    assert len(ctx.plugins[0].vulns) == 1
-    assert ctx.findings == []
+    store.find_all_by_slug = AsyncMock(return_value=vulns)
+    return store
+
+
+@pytest.mark.parametrize("kind", ["plugin", "theme"])
+async def test_unknown_version_summarizes_unchecked_and_keeps_all_versions_cve(kind):
+    ctx = ScanContext(ScanOptions(url="https://example.com"))
+    ctx.is_wordpress = True
+    if kind == "plugin":
+        ctx.add_plugin(Plugin("akismet", None, None, "/wp-content/plugins/akismet/"))
+    else:
+        ctx.themes.append(Theme("akismet", None, None, "/wp-content/themes/akismet/"))
+    ranged = [_make_vuln(f"CVE-2024-{i}", software_slug="akismet", severity=sev)
+              for i, sev in enumerate(("LOW", "CRITICAL", "MEDIUM"))]
+    unbounded = _make_vuln("CVE-2024-ALL", software_slug="akismet")
+    unbounded.version_start_incl = unbounded.version_end_incl = None
+    await CVEsModule(_store_with_known([*ranged, unbounded])).run(ctx, None)
+
+    assert [f.id for f in ctx.findings] == ["PC-CVE-CVE-2024-ALL", "PC-CVE-000"]
+    summary = ctx.findings[1]
+    assert summary.severity == Severity.INFO
+    assert summary.title == "akismet: version unknown, 3 known vulnerabilities not checked"
+    assert summary.evidence["cves"].splitlines() == [
+        "  • CVE-2024-1 (CRITICAL)", "  • CVE-2024-2 (MEDIUM)", "  • CVE-2024-0 (LOW)"]
+    assert summary.evidence["software"] == "akismet" and summary.component is None  # listed, not grouped as a CVE
+    component = ctx.plugins[0] if kind == "plugin" else ctx.themes[0]
+    assert [v.cve_id for v in component.vulns] == ["CVE-2024-ALL"]
+
+
+async def test_unknown_version_summary_caps_listed_ids():
+    ctx = ScanContext(ScanOptions(url="https://example.com"))
+    ctx.is_wordpress = True
+    ctx.add_plugin(Plugin("woocommerce", None, None, "/wp-content/plugins/woocommerce/"))
+    await CVEsModule(_store_with_known([_make_vuln(f"CVE-2024-{i:04}") for i in range(23)])).run(ctx, None)
+    lines = ctx.findings[0].evidence["cves"].splitlines()
+    assert len(lines) == 21 and lines[-1] == "  • ... and 3 more"
 
 
 @pytest.mark.parametrize("raw", ["n/a < 5.3.2", "N/A < 5.3.2", "- < 5.3.2", "unknown < 5.3.2"])

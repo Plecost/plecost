@@ -102,6 +102,14 @@ _FINDINGS_REGISTRY: dict[str, dict[str, Any]] = {
         "references": ["https://kinsta.com/blog/xmlrpc-php/"],
         "remediation_id": "REM-XMLRPC-007",
     },
+    "PC-CVE-000": {
+        "title": "Component Version Unknown: Known Vulnerabilities Not Checked",
+        "severity": "INFO",
+        "description": "The version of this component could not be detected, so its known vulnerabilities could not be matched against it. It may or may not be affected.",
+        "remediation": "Expose or check the version (readme.txt) to confirm; update to the latest version.",
+        "references": [],
+        "remediation_id": "REM-CVE-000",
+    },
     "PC-REST-001": {
         "title": "REST API link exposed in HTML head",
         "severity": "INFO",

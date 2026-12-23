@@ -49,7 +49,7 @@ plecost scan -T urls.txt -o report.json        # bulk scan, save JSON
 ## Finding IDs
 - Permanent format: `PC-{MODULE}-{NNN}` (e.g. `PC-MCFG-001`, `PC-CVE-CVE-2023-28121`)
 - Associated remediation ID: `REM-{MODULE}-{NNN}`
-- Full registry of 136 IDs in `plecost/catalog.py` (`get_catalog()`) → `plecost explain <ID>`
+- Full registry of 137 IDs in `plecost/catalog.py` (`get_catalog()`) → `plecost explain <ID>`
 
 ## Public API
 - `plecost.__all__` has 9 names: `Scanner`, `ScanOptions`, `ScanResult`, `UpdateResult`, `DbStatus`, `db_status`, `update_db`, `CatalogEntry`, `get_catalog` (contract-tested)

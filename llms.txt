@@ -78,7 +78,7 @@ Brute force runs only with `--brute-force` (plus `--brute-force-defaults` and/or
     asyncio.run(main())
 
 - Public API (`plecost.__all__`): Scanner, ScanOptions, ScanResult, UpdateResult, DbStatus, db_status, update_db, CatalogEntry, get_catalog.
-- `await update_db(db_url)` and `await db_status(db_url)` manage the database; `get_catalog()` lists the 136 finding IDs.
+- `await update_db(db_url)` and `await db_status(db_url)` manage the database; `get_catalog()` lists the 137 finding IDs.
 - `result.requests_by_module: dict[str, int]` = requests sent to the target per module (`plugins`, ...; `core` = outside modules, including the pre-flight probe).
 - Credentials: `ScanOptions(credentials=(user, password))` (not `user=`/`password=`, which raises TypeError). Other options: see the `ScanOptions` dataclass in plecost/models.py.
 - Callbacks (optional): `on_module_start(name)`, `on_module_done(name)`, `on_finding(finding)`, `on_module_progress(name, current, total)`. Without them the library prints nothing.

@@ -208,3 +208,21 @@ async def test_clean_target_has_no_vulns_and_no_cve_findings(cve_db_path):
     assert woo.version == "8.5.0"
     assert woo.vulns == []
     assert not [f for f in result.findings if f.id.startswith("PC-CVE-")]
+
+
+@respx.mock
+async def test_unknown_version_yields_one_summary_instead_of_every_cve(cve_db_path):
+    """No ?ver= and no readme: the ranged CVE is summarized in PC-CVE-000, not reported as affecting."""
+    respx.get("https://wp.test/").mock(
+        return_value=httpx.Response(200, text=WP_PAGE_WITH_WOOCOMMERCE.replace("?ver=8.1.0", ""))
+    )
+    respx.route(url__regex=r".*").mock(return_value=httpx.Response(404))
+    result = await Scanner(ScanOptions(
+        url="https://wp.test", modules=["fingerprint", "plugins", "cves"], db_url=cve_db_path,
+    )).run()
+    woo = next(p for p in result.plugins if p.slug == "woocommerce")
+    assert woo.version is None
+    assert woo.vulns == []
+    [summary] = [f for f in result.findings if f.id.startswith("PC-CVE-")]
+    assert summary.id == "PC-CVE-000"
+    assert "CVE-2024-INTEG" in summary.evidence["cves"]

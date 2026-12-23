@@ -201,6 +201,12 @@
       "description": "XML-RPC authentication calls are blocked (by a WAF, a rate limiter or WordPress itself). This only covers login attempts; other XML-RPC methods such as pingback or multicall can still be exposed.",
       "remediation": "No action needed for this finding. Review the other XML-RPC findings and disable XML-RPC if it is unused."
     },
+    "pc_cve_000": {
+      "title": "Component Version Unknown: Known Vulnerabilities Not Checked",
+      "description": "The version of this component could not be detected, so its known vulnerabilities could not be matched against it. It may or may not be affected.",
+      "remediation": "Expose or check the version (readme.txt) to confirm; update to the latest version.",
+      "summary_title": "{slug}: version unknown, {count} known vulnerabilities not checked"
+    },
     "pc_rest_001": {
       "title": "REST API link exposed in HTML head",
       "description": "The WordPress REST API discovery link is present in the HTML head, confirming WordPress installation.",

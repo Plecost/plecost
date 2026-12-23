@@ -37,7 +37,7 @@ Library use is silent: nothing is printed unless you pass callbacks.
 
 - `result.to_dict()` is the JSON document of the CLI (without `findings_by_category`); `result.to_json(path)` writes it.
 - An empty `findings` list is not "secure": check `blocked`, `timed_out`, `errors` and `coverage` first. A module with status `failed`, `timed_out` or `skipped` did not finish its checks.
-- `get_catalog()` returns the 136 finding IDs with their text, the same data `plecost explain` shows.
+- `get_catalog()` returns the 137 finding IDs with their text, the same data `plecost explain` shows.
 
 ## Progress callbacks
 
